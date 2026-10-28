@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { OpenInterest } from "src/libraries/Structs.sol";
+
 import { BaseFuzz } from "../BaseFuzz.sol";
 
 contract PhysicalCapacityFuzzTest is BaseFuzz {
@@ -45,8 +47,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             _closeFull(takerIds[index]);
             assertEq(perp.positionOwner(takerIds[index]), address(0), "position still open");
         }
-        assertEq(perp.openInterest().long, 0);
-        assertEq(perp.openInterest().short, 0);
+        assertEq(perp.openInterest(), OpenInterest(0, 0));
     }
 
     // Helpers

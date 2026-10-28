@@ -2,12 +2,16 @@
 pragma solidity 0.8.30;
 
 import { IFees } from "src/interfaces/modules/IFees.sol";
-import {E6, Q96} from "src/libraries/Constants.sol";
+import { E6, Q96 } from "src/libraries/Constants.sol";
 import { PricePair } from "src/libraries/Structs.sol";
 
 /// @dev Quotes creator fees from the pool price, insurance fees from the index, and LP fees from the EMAs.
 contract SnapshotFees is IFees {
-    function fees(uint128, PricePair calldata spots, PricePair calldata emas)
+    function fees(
+        uint128,
+        PricePair calldata spots,
+        PricePair calldata emas
+    )
         external
         pure
         returns (uint24, uint24, uint24)

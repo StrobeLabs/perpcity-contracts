@@ -284,14 +284,14 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(params);
 
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(maker1DetailsBefore));
-        assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
-        assertEq(abi.encode(perp.capacity()), abi.encode(cap));
-        assertEq(abi.encode(perp.openInterest()), abi.encode(OpenInterest(0, 0)));
-        assertEq(abi.encode(perp.feeFund()), abi.encode(FeeFund(0, 0, 0)));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(SolvencyState(0, totalMarginBefore + 50e6)));
+        assertEq(perp.positions(posIds.maker1), expected);
+        assertEq(perp.makerDetails(posIds.maker1), maker1DetailsBefore);
+        assertEq(perp.fundingState(), funding);
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
+        assertEq(perp.capacity(), cap);
+        assertEq(perp.openInterest(), OpenInterest(0, 0));
+        assertEq(perp.feeFund(), FeeFund(0, 0, 0));
+        assertEq(perp.solvencyState(), SolvencyState(0, totalMarginBefore + 50e6));
         assertEq(USDC.balanceOf(users.maker1), wallet - 50e6);
         assertEq(USDC.balanceOf(address(perp)), perpBalance + 50e6);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
@@ -323,10 +323,10 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, -1e6));
 
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(maker1DetailsBefore));
-        assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(SolvencyState(0, totalMarginBefore - 1e6)));
+        assertEq(perp.positions(posIds.maker1), expected);
+        assertEq(perp.makerDetails(posIds.maker1), maker1DetailsBefore);
+        assertEq(perp.fundingState(), funding);
+        assertEq(perp.solvencyState(), SolvencyState(0, totalMarginBefore - 1e6));
         assertEq(USDC.balanceOf(users.maker1), wallet + 1e6);
         assertEq(USDC.balanceOf(address(perp)), perpBalance - 1e6);
     }
@@ -446,26 +446,23 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -MAKER_1_LIQUIDITY.toInt128()));
 
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(e.position));
+        assertEq(perp.positions(posIds.maker1), e.position);
         Maker memory emptyMaker;
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(emptyMaker));
+        assertEq(perp.makerDetails(posIds.maker1), emptyMaker);
         assertEq(
-            abi.encode(perp.takerDetails(posIds.maker1)),
-            abi.encode(Taker(e.cumulatives.shortUtilPaymentsX96, e.cumulatives.shortReserveUtilPaymentsX96))
+            perp.takerDetails(posIds.maker1),
+            Taker(e.cumulatives.shortUtilPaymentsX96, e.cumulatives.shortReserveUtilPaymentsX96)
         );
-        assertEq(abi.encode(perp.fundingState()), abi.encode(e.funding));
-        assertEq(abi.encode(perp.openInterest()), abi.encode(e.oi));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(e.solvency));
-        assertEq(abi.encode(perp.feeFund()), abi.encode(e.fees));
+        assertEq(perp.fundingState(), e.funding);
+        assertEq(perp.openInterest(), e.oi);
+        assertEq(perp.solvencyState(), e.solvency);
+        assertEq(perp.feeFund(), e.fees);
         assertEq(USDC.balanceOf(users.maker1), wallet);
         assertEq(USDC.balanceOf(address(perp)), perpBalance);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
         assertEq(perp.nextPosId(), next);
-        assertEq(abi.encode(perp.capacity()), abi.encode(makerCapacity(perp, perp.makerDetails(posIds.maker2))));
-        PositionPreview memory converted = perp.previewPosition(posIds.maker1);
-        assertEq(converted.pendingFunding, 0);
-        assertEq(converted.pendingUtil, 0);
-        assertEq(converted.pendingReserveUtil, 0);
+        assertEq(perp.capacity(), makerCapacity(perp, perp.makerDetails(posIds.maker2)));
+        assertTakerSettled(perp, posIds.maker1);
     }
 
     /// @dev Exit-DoS regression: a full exit with a residual perp long can have negative cash
@@ -540,8 +537,8 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMakerParams(posId, -DUST_EXIT_WITHDRAWAL, -MAKER_1_LIQUIDITY.toInt128()));
         Maker memory emptyMaker;
-        assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(emptyMaker));
-        assertEq(abi.encode(perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
+        assertEq(perp.makerDetails(posId), emptyMaker);
+        assertEq(perp.takerDetails(posId), Taker(0, 0));
         assertEq(perp.positions(posId).lastCumlFundingX96, 0);
         assertEq(USDC.balanceOf(users.maker1), wallet + withdrawal);
         assertEq(USDC.balanceOf(address(perp)), perpBalance - withdrawal);
@@ -551,11 +548,9 @@ contract AdjustMakerTest is Base {
         Position memory pos = perp.positions(posId);
         assertEq(perp.positionOwner(posId), users.maker1, "position survives the full exit");
         assertEq(perp.makerDetails(posId).liquidity, 0);
-        assertEq(pos.delta.amount0(), -1, "rounding dust left as a short");
-        assertEq(pos.delta.amount1(), -1);
+        assertEq(pos.delta, toBalanceDelta(-1, -1), "rounding dust left as a short");
         assertEq(pos.margin, MIN_OPENING_MARGIN, "margin stays in the converted taker");
-        assertEq(perp.openInterest().short, 1);
-        assertEq(perp.openInterest().long, 0);
+        assertEq(perp.openInterest(), OpenInterest(0, 1));
     }
 
     function test_adjustMaker_FlatCloseWithZeroEquityClearsPositionWithoutPayout() public {
@@ -585,14 +580,14 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMakerParams(posId, 0, -int128(liquidity)));
         assertEq(perp.positionOwner(posId), address(0));
-        assertEq(abi.encode(perp.positions(posId)), abi.encode(Position(BalanceDelta.wrap(0), 0, 0)));
+        assertEq(perp.positions(posId), Position(BalanceDelta.wrap(0), 0, 0));
         Maker memory emptyMaker;
-        assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(emptyMaker));
+        assertEq(perp.makerDetails(posId), emptyMaker);
         assertEq(USDC.balanceOf(users.maker1), walletBefore);
         assertEq(USDC.balanceOf(address(perp)), perpBefore);
         assertEq(perp.nextPosId(), nextPosId);
-        assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
-        assertEq(abi.encode(perp.openInterest()), abi.encode(OpenInterest(0, 0)));
+        assertEq(perp.fundingState(), funding);
+        assertEq(perp.openInterest(), OpenInterest(0, 0));
         assertEq(perp.solvencyState().totalMargin, total);
     }
 
@@ -628,8 +623,8 @@ contract AdjustMakerTest is Base {
         );
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 1e6));
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(maker1DetailsBefore));
+        assertEq(perp.positions(posIds.maker1), expected);
+        assertEq(perp.makerDetails(posIds.maker1), maker1DetailsBefore);
         assertEq(USDC.balanceOf(users.maker1), wallet - 1e6);
         assertEq(USDC.balanceOf(address(perp)), perpBalance + 1e6);
         assertEq(perp.solvencyState().totalMargin, totalMarginBefore + 1e6);
@@ -672,8 +667,8 @@ contract AdjustMakerTest is Base {
         );
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 0));
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(maker));
+        assertEq(perp.positions(posIds.maker1), expected);
+        assertEq(perp.makerDetails(posIds.maker1), maker);
         assertEq(perp.solvencyState().totalMargin, total);
         assertEq(USDC.balanceOf(users.maker1), wallet);
         assertEq(USDC.balanceOf(address(perp)), perpBalance);
@@ -707,10 +702,10 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(adjustMakerParams(id, 0, -int128(params.liquidity)));
         Position memory emptyPosition;
         Maker memory emptyMaker;
-        assertEq(abi.encode(perp.positions(id)), abi.encode(emptyPosition));
-        assertEq(abi.encode(perp.makerDetails(id)), abi.encode(emptyMaker));
+        assertEq(perp.positions(id), emptyPosition);
+        assertEq(perp.makerDetails(id), emptyMaker);
         assertEq(perp.positionOwner(id), address(0));
-        assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
+        assertEq(perp.fundingState(), funding);
         assertEq(perp.solvencyState().totalMargin, total - equity);
         assertEq(USDC.balanceOf(users.maker1), wallet + equity);
         assertEq(USDC.balanceOf(address(perp)), perpBalance - equity);
@@ -745,7 +740,7 @@ contract AdjustMakerTest is Base {
         );
         vm.prank(users.maker2);
         perp.adjustMaker(adjustMakerParams(id, 0, -1000));
-        assertEq(abi.encode(perp.positions(id)), abi.encode(pos));
+        assertEq(perp.positions(id), pos);
     }
 
     // Helpers
@@ -794,15 +789,14 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(params);
 
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected.position));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(expected.maker));
-        assertEq(abi.encode(perp.fundingState()), abi.encode(expected.funding));
+        assertEq(perp.positions(posIds.maker1), expected.position);
+        assertEq(perp.makerDetails(posIds.maker1), expected.maker);
+        assertEq(perp.fundingState(), expected.funding);
         PhysicalCapacity memory actual = PerpMock(address(perp)).rawPhysicalCapacity();
-        assertEq(actual.longCloseX64, expected.physical.longCloseX64);
-        assertEq(actual.shortCloseX64, expected.physical.shortCloseX64);
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(SolvencyState(0, totalMarginBefore)));
-        assertEq(abi.encode(perp.openInterest()), abi.encode(OpenInterest(0, 0)));
-        assertEq(abi.encode(perp.feeFund()), abi.encode(FeeFund(0, 0, 0)));
+        assertEq(actual, expected.physical);
+        assertEq(perp.solvencyState(), SolvencyState(0, totalMarginBefore));
+        assertEq(perp.openInterest(), OpenInterest(0, 0));
+        assertEq(perp.feeFund(), FeeFund(0, 0, 0));
         assertEq(USDC.balanceOf(users.maker1), expected.wallet);
         assertEq(USDC.balanceOf(address(perp)), expected.perpBalance);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);

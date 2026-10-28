@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { Q96 } from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import { Position, PositionPreview } from "src/libraries/Structs.sol";
 
 import { PreviewValuationBase } from "../../utils/PreviewValuationBase.sol";
@@ -82,11 +82,9 @@ contract PreviewPositionTest is PreviewValuationBase {
             pv.settledMargin - pv.pendingLpFees.toInt256() - pv.pendingUtil.toInt256() + pv.pendingFunding;
         assertEq(reconstructed.toUint256(), uint256(MAKER_1_MARGIN), "components reconcile to the raw stored margin");
         PositionPreview memory settled = perp.previewPosition(posIds.maker1);
-        assertEq(settled.pendingFunding, 0);
-        assertEq(settled.pendingLpFees, 0);
-        assertEq(settled.value, pv.value);
-        assertEq(settled.unrealizedPnl, pv.unrealizedPnl);
-        assertEq(settled.equity, pv.equity);
+        pv.pendingFunding = 0;
+        pv.pendingLpFees = 0;
+        assertEq(settled, pv, "maker preview after settlement");
         bytes memory checkpoint = abi.encode(perp.positions(posIds.maker1), perp.makerDetails(posIds.maker1));
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 0));
@@ -176,15 +174,10 @@ contract PreviewPositionTest is PreviewValuationBase {
         perp.adjustTaker(takerMarginParams(id, 0));
         assertEq(int256(uint256(perp.positions(id).margin)), pv.settledMargin);
         PositionPreview memory settled = perp.previewPosition(id);
-        assertEq(settled.pendingFunding, 0);
-        assertEq(settled.pendingUtil, 0);
-        assertEq(settled.pendingReserveUtil, 0);
-        assertEq(settled.value, pv.value);
-        assertEq(settled.unrealizedPnl, pv.unrealizedPnl);
-        assertEq(settled.equity, pv.equity);
-        assertEq(settled.meetsInitialMargin, pv.meetsInitialMargin);
-        assertEq(settled.liquidatable, pv.liquidatable);
-        assertEq(settled.backstoppable, pv.backstoppable);
+        pv.pendingFunding = 0;
+        pv.pendingUtil = 0;
+        pv.pendingReserveUtil = 0;
+        assertEq(settled, pv, "taker preview after settlement");
         bytes memory checkpoint =
             abi.encode(perp.positions(id), perp.takerDetails(id), perp.feeFund(), perp.solvencyState());
         vm.prank(holder);

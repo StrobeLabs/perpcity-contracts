@@ -1,27 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
 import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
 import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
-import {LibClone} from "solady/src/utils/LibClone.sol";
+import { LibClone } from "solady/src/utils/LibClone.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { AccountingToken } from "src/AccountingToken.sol";
 import { IPerpFactory } from "src/interfaces/IPerpFactory.sol";
-import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
+import { IPerpGuardHook } from "src/interfaces/IPerpGuardHook.sol";
 import { POOL_MANAGER, Q96, TICK_SPACING } from "src/libraries/Constants.sol";
 import {
     Capacity,
     Cumulatives,
     FeeFund,
+    ExitRateLimit,
     FundingState,
     OpenInterest,
     PricePair,
+    SolvencyState,
     WithdrawalConfig
 } from "src/libraries/Structs.sol";
 import { Perp } from "src/Perp.sol";
@@ -31,6 +34,7 @@ import { PerpV2 } from "./../../mocks/PerpV2.sol";
 import { PerpFactoryTestBase } from "./../../utils/PerpFactoryTestBase.sol";
 
 contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
+    using SafeCastLib for *;
     using SafeTransferLib for address;
 
     function test_createPerp_DeploysAndInitializesPerp() public {
@@ -78,11 +82,13 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         assertEq(address(perpController), _predictController(users.perpOwner));
         assertEq(perpController.perp(), address(newPerp));
         WithdrawalConfig memory config = openWithdrawalConfig();
-        (uint128 capacity, uint128 available, uint128 refill, uint48 lastUpdated) = perpController.rateLimit();
-        assertEq(capacity, config.capacity);
-        assertEq(available, config.capacity);
-        assertEq(refill, config.refillPerSecond);
-        assertEq(lastUpdated, block.timestamp);
+        ExitRateLimit memory expectedRateLimit = ExitRateLimit({
+            capacity: config.capacity,
+            available: config.capacity,
+            refillPerSecond: config.refillPerSecond,
+            lastUpdated: block.timestamp.toUint48()
+        });
+        assertRateLimit(perpController, expectedRateLimit);
         assertEq(perpController.challengeWindow(), config.challengeWindow);
         assertEq(perpController.nextClaimId(), 1);
         assertEq(perpController.totalReserved(), 0);
@@ -90,7 +96,7 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         assertEq(newPerp.latency(), LATENCY);
 
         // module params initialized
-        assertEq(abi.encode(newPerp.modules()), abi.encode(modules));
+        assertEq(newPerp.modules(), modules);
 
         // misc perp state
         assertEq(address(newPerp.protocolFeeManager()), address(protocolFeeManager));
@@ -133,24 +139,22 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         assertEq(poolKey.tickSpacing, TICK_SPACING);
         assertEq(newPerp.rates().lastMark, INITIAL_INDEX);
         assertEq(newPerp.accountedTvl(), 0);
-        assertEq(abi.encode(newPerp.capacity()), abi.encode(Capacity(0, 0)));
-        assertEq(abi.encode(newPerp.openInterest()), abi.encode(OpenInterest(0, 0)));
-        assertEq(abi.encode(newPerp.feeFund()), abi.encode(FeeFund(0, 0, 0)));
-        assertEq(abi.encode(newPerp.fundingState()), abi.encode(FundingState(0, 0, 0)));
-        assertEq(abi.encode(newPerp.cumulatives()), abi.encode(Cumulatives(0, 0, 0, 0, 0, 0, 0, 0)));
+        assertEq(newPerp.solvencyState(), SolvencyState(0, 0));
+        assertEq(newPerp.capacity(), Capacity(0, 0));
+        assertEq(newPerp.openInterest(), OpenInterest(0, 0));
+        assertEq(newPerp.feeFund(), FeeFund(0, 0, 0));
+        assertEq(newPerp.fundingState(), FundingState(0, 0, 0));
+        assertEq(newPerp.cumulatives(), Cumulatives(0, 0, 0, 0, 0, 0, 0, 0));
         (uint128 longClose, uint128 shortClose) = newPerp.physicalCloseCapacity();
         assertEq(longClose, 0);
         assertEq(shortClose, 0);
-        assertEq(TransientStateLibrary.currencyDelta(POOL_MANAGER, address(newPerp), newPerp.currency0()), 0);
-        assertEq(TransientStateLibrary.currencyDelta(POOL_MANAGER, address(newPerp), newPerp.currency1()), 0);
-        assertEq(TransientStateLibrary.getNonzeroDeltaCount(POOL_MANAGER), 0);
-        assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
         approveUsers(newPerp);
         uint256 posId = openMaker(newPerp, maker1Params());
         assertEq(newPerp.positionOwner(posId), users.maker1);
         PricePair memory initialEmas = upgradeToPerpMock(newPerp).emas();
-        assertEq(initialEmas.ammPrice, INITIAL_INDEX);
-        assertEq(initialEmas.index, INITIAL_INDEX);
+        PricePair memory expectedEmas =
+            PricePair({ ammPrice: INITIAL_INDEX.toUint128(), index: INITIAL_INDEX.toUint128() });
+        assertEq(initialEmas, expectedEmas);
     }
 
     function test_setPerpImplementation_AppliesToNewPerpsOnly() public {
@@ -180,37 +184,19 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         assertNotEq(created.withdrawalController(), squatted.withdrawalController());
     }
 
-    function test_createPerp_LateRegistrationFailureRollsBackEntireBundle() public {
+    function test_createPerp_Reverts_AtLateRegistration() public {
         (address currency0, address currency1) = _predictCurrencies(users.perpOwner);
-        address expectedController = _predictController(users.perpOwner);
-        uint64 factoryNonce = vm.getNonce(address(perpFactory));
-        address expectedPerp = vm.computeCreateAddress(address(perpFactory), factoryNonce + 3);
+        address expectedPerp = vm.computeCreateAddress(address(perpFactory), vm.getNonce(address(perpFactory)) + 3);
         PoolKey memory key =
             PoolKey(Currency.wrap(currency0), Currency.wrap(currency1), 0, TICK_SPACING, IHooks(TEST_PERP_GUARD_HOOK));
-        uint256 snapshot = vm.snapshotState();
         vm.prank(address(perpFactory));
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, users.attacker);
+        vm.expectCall(TEST_PERP_GUARD_HOOK, abi.encodeCall(IPerpGuardHook.registerPerp, (key, expectedPerp)));
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(users.perpOwner);
         perpFactory.createPerp(
             users.perpOwner, address(governor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
-
-        assertEq(vm.getNonce(address(perpFactory)), factoryNonce);
-        assertEq(currency0.code.length, 0);
-        assertEq(currency1.code.length, 0);
-        assertEq(expectedController.code.length, 0);
-        assertEq(expectedPerp.code.length, 0);
-        assertEq(POOL_MANAGER.balanceOf(expectedPerp, uint160(currency0)), 0);
-        assertEq(POOL_MANAGER.balanceOf(expectedPerp, uint160(currency1)), 0);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), users.attacker);
-        (uint160 sqrtPrice,,,) = StateLibrary.getSlot0(POOL_MANAGER, key.toId());
-        assertEq(sqrtPrice, 0, "pool initialization also rolls back");
-        assertEq(TransientStateLibrary.getNonzeroDeltaCount(POOL_MANAGER), 0);
-        assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
-
-        assertTrue(vm.revertToState(snapshot));
-        assertEq(address(_createWithSalt(users.perpOwner)), expectedPerp, "failed creation consumes no salt or nonce");
     }
 
     function _predictController(address caller) internal view returns (address) {

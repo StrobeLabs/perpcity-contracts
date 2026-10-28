@@ -2,6 +2,8 @@
 pragma solidity 0.8.30;
 
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { Assertions } from "../../utils/Assertions.sol";
+
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC } from "src/libraries/Constants.sol";
 import { PerpLogic } from "src/libraries/PerpLogic.sol";
@@ -37,7 +39,7 @@ contract DonateSolvencyHarness {
 
 /// @dev donate repays debt before crediting insurance; entry guards live in Donate.t.sol.
 /// This suite owns recapitalization arithmetic; action suites do not repeat the branch matrix.
-contract DonateSolvencyTest is Defaults {
+contract DonateSolvencyTest is Defaults, Assertions {
     uint128 internal constant INITIAL_BAD_DEBT = 50e6;
     uint128 internal constant INITIAL_TOTAL_MARGIN = 100e6;
 
@@ -101,8 +103,7 @@ contract DonateSolvencyTest is Defaults {
 
     function _assertAccounting(uint128 badDebt, uint128 totalMargin, uint80 insurance, uint256 balance) internal view {
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.badDebt, badDebt, "bad debt");
-        assertEq(solvency.totalMargin, totalMargin, "total margin");
+        assertEq(solvency, SolvencyState(badDebt, totalMargin));
         assertEq(harness.feeFund().insurance, insurance, "insurance");
         assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), balance, "USDC balance");
     }

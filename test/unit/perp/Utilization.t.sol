@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
@@ -19,6 +21,7 @@ import {
     WAD
 } from "src/libraries/Constants.sol";
 import {
+    SolvencyState,
     Capacity,
     Cumulatives,
     OpenInterest,
@@ -41,6 +44,7 @@ import { UtilizationReference } from "../../utils/UtilizationReference.sol";
 /// This suite owns allocation, traversal and capacity behavior; entry-point suites assert their own changes. It runs on
 /// the utilization market, which charges only utilization fees, with maker 1 open.
 contract UtilizationTest is UtilizationPerpBase {
+    using SafeCastLib for *;
     using FixedPointMathLib for uint256;
     using SafeTransferLib for address;
 
@@ -73,17 +77,15 @@ contract UtilizationTest is UtilizationPerpBase {
         (,, uint256 amm,) = perp.poolState();
         _setBand(_price(39_000), amm + amm / 1e6);
         (uint256 lower, uint256 upper) = band.sqrtPriceBounds(0, 0, 0, 0, perp.rates().lastMark);
-        assertEq(perp.utilizationBand().lower, lower);
-        assertEq(perp.utilizationBand().upper, upper);
+        UtilizationBand memory expectedBand = UtilizationBand({ lower: lower.toUint128(), upper: upper.toUint128() });
+        assertEq(perp.utilizationBand(), expectedBand);
         Capacity memory expected = makerCapacity(perp, perp.makerDetails(posIds.maker1));
-        assertEq(perp.capacity().long, expected.long);
-        assertEq(perp.capacity().short, expected.short);
+        assertEq(perp.capacity(), expected);
         assertGt(perp.capacity().long, 1000 * perp.capacity().short);
 
         _setBand(amm - amm / 1e6, _price(39_240));
         expected = makerCapacity(perp, perp.makerDetails(posIds.maker1));
-        assertEq(perp.capacity().long, expected.long);
-        assertEq(perp.capacity().short, expected.short);
+        assertEq(perp.capacity(), expected);
         assertGt(perp.capacity().short, 1000 * perp.capacity().long);
     }
 
@@ -95,13 +97,13 @@ contract UtilizationTest is UtilizationPerpBase {
         Capacity memory before = perp.capacity();
         _adjustMaker(posIds.maker1, 0);
         assertEq(_poolState(), pool, "margin-only refresh leaves the pool unchanged");
-        assertEq(abi.encode(perp.utilizationBand()), abi.encode(bounds));
+        assertEq(perp.utilizationBand(), bounds);
         _assertCachedCapacityAndNextInterval();
 
         vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, SMALL_DELTA));
         assertNotEq(_poolState(), pool, "swap changes pool geometry");
-        assertEq(abi.encode(perp.utilizationBand()), abi.encode(bounds), "fixed mark keeps identical band endpoints");
+        assertEq(perp.utilizationBand(), bounds, "fixed mark keeps identical band endpoints");
         assertNotEq(abi.encode(perp.capacity()), abi.encode(before), "same-band pool mutation must rebuild capacity");
         _assertCachedCapacityAndNextInterval();
 
@@ -162,7 +164,7 @@ contract UtilizationTest is UtilizationPerpBase {
             _adjustMaker(second, -1000);
             _adjustMaker(second, 1000);
         }
-        assertEq(abi.encode(perp.capacity()), abi.encode(beforeCap));
+        assertEq(perp.capacity(), beforeCap);
         skip(1 hours);
         assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, perp.previewPosition(second).pendingLpFees);
     }
@@ -315,8 +317,11 @@ contract UtilizationTest is UtilizationPerpBase {
         vm.prank(users.liquidator);
         perp.liquidateTaker(id, users.liquidationFeeRecipient, perpAmount);
         assertEq(perp.positionOwner(id), address(0));
-        assertEq(perp.solvencyState().badDebt, deficit - covered);
-        assertEq(perp.solvencyState().totalMargin, uint256(total) + covered - pv.pendingReserveUtil);
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: (deficit - covered).toUint128(),
+            totalMargin: (uint256(total) + covered - pv.pendingReserveUtil).toUint128()
+        });
+        assertEq(perp.solvencyState(), expectedSolvency);
         assertEq(perp.feeFund().insurance, insurance - covered);
     }
 
@@ -447,7 +452,7 @@ contract UtilizationTest is UtilizationPerpBase {
         vm.revertToState(snapshot);
         uint256 first = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38_970, 39_240, RANGE_LIQUIDITY / 2));
         uint256 second = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38_970, 39_240, RANGE_LIQUIDITY / 2));
-        assertEq(abi.encode(perp.capacity()), abi.encode(cap));
+        assertEq(perp.capacity(), cap);
         skip(1 hours);
         uint256 fragmentedReward =
             perp.previewPosition(first).pendingLpFees + perp.previewPosition(second).pendingLpFees;
@@ -610,8 +615,8 @@ contract UtilizationTest is UtilizationPerpBase {
         perp.touch();
         assertEq(perp.cumulatives().longUtilPaymentsX96, before.longUtilPaymentsX96 + longFee);
         assertEq(perp.cumulatives().shortUtilPaymentsX96, before.shortUtilPaymentsX96 + shortFee);
-        assertEq(abi.encode(perp.previewPosition(posIds.taker1)), abi.encode(long));
-        assertEq(abi.encode(perp.previewPosition(posIds.taker2)), abi.encode(short));
+        assertEq(perp.previewPosition(posIds.taker1), long);
+        assertEq(perp.previewPosition(posIds.taker2), short);
         vm.revertToState(snapshot);
     }
 
@@ -652,8 +657,7 @@ contract UtilizationTest is UtilizationPerpBase {
 
     function _outsideBand() internal {
         _setBand(45 * Q96, 49 * Q96);
-        assertEq(perp.capacity().long, 0);
-        assertEq(perp.capacity().short, 0);
+        assertEq(perp.capacity(), Capacity(0, 0));
     }
 
     /// @dev Asserts a maker 1 position's preview settles exactly as an adjustment does.

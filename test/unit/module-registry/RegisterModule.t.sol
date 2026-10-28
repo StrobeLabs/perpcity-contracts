@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {IModuleRegistry} from "src/interfaces/IModuleRegistry.sol";
-import {ModuleRegistry} from "src/ModuleRegistry.sol";
-import {Fees} from "src/modules/Fees.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {MarginRatios} from "src/modules/MarginRatios.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {Pricing} from "src/modules/Pricing.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { IModuleRegistry } from "src/interfaces/IModuleRegistry.sol";
+import { ModuleRegistry } from "src/ModuleRegistry.sol";
+import { Fees } from "src/modules/Fees.sol";
+import { Funding } from "src/modules/Funding.sol";
+import { MarginRatios } from "src/modules/MarginRatios.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
+import { Pricing } from "src/modules/Pricing.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract RegisterModuleTest is Defaults {
     ModuleRegistry internal moduleRegistry;

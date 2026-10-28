@@ -40,9 +40,7 @@ contract TickLifecycleTest is Base {
         openMaker1();
 
         TickInfo memory lower = _tick(MAKER_1_TICK_LOWER);
-        assertEq(lower.cumlFundingOppX96, cumls.fundingX96);
-        assertEq(lower.cumlFundingDivSqrtPOppX192, cumls.fundingDivSqrtPX192);
-        assertEq(lower.lpFeeGrowthOutsideX128, cumls.lpFeeGrowthGlobalX128);
+        assertEq(lower, TickInfo(cumls.fundingX96, cumls.fundingDivSqrtPX192, cumls.lpFeeGrowthGlobalX128));
         _assertCleared(MAKER_1_TICK_UPPER);
         _assertPoolReconciles();
     }
@@ -51,24 +49,24 @@ contract TickLifecycleTest is Base {
         openMaker1();
         skip(1 days);
         perp.touch();
-        bytes memory lowerBefore = abi.encode(_tick(MAKER_1_TICK_LOWER));
-        bytes memory upperBefore = abi.encode(_tick(MAKER_1_TICK_UPPER));
+        TickInfo memory lowerBefore = _tick(MAKER_1_TICK_LOWER);
+        TickInfo memory upperBefore = _tick(MAKER_1_TICK_UPPER);
         vm.expectEmit(false, false, false, false, address(perp), 0);
         emit IPerp.TickInitialized(0, 0, 0);
         openMaker(maker1Params());
-        assertEq(abi.encode(_tick(MAKER_1_TICK_LOWER)), lowerBefore);
-        assertEq(abi.encode(_tick(MAKER_1_TICK_UPPER)), upperBefore);
+        assertEq(_tick(MAKER_1_TICK_LOWER), lowerBefore);
+        assertEq(_tick(MAKER_1_TICK_UPPER), upperBefore);
         _assertPoolReconciles();
     }
 
     function test_adjustMaker_PreservesSharedTicksUntilLastProviderLeaves() public {
         openMaker1();
         uint256 otherId = openMaker(maker1Params());
-        bytes memory lowerBefore = abi.encode(_tick(MAKER_1_TICK_LOWER));
+        TickInfo memory lowerBefore = _tick(MAKER_1_TICK_LOWER);
         vm.expectEmit(false, false, false, false, address(perp), 0);
         emit IPerp.TickDeleted(0);
         _remove(posIds.maker1);
-        assertEq(abi.encode(_tick(MAKER_1_TICK_LOWER)), lowerBefore);
+        assertEq(_tick(MAKER_1_TICK_LOWER), lowerBefore);
         vm.expectEmit(address(perp));
         emit IPerp.TickDeleted(MAKER_1_TICK_LOWER);
         vm.expectEmit(address(perp));
@@ -108,7 +106,7 @@ contract TickLifecycleTest is Base {
         emit IPerp.TickInitialized(boundary, cumls.fundingX96, cumls.fundingDivSqrtPX192);
         openMaker(makerParams(users.maker1, MAKER_1_MARGIN, boundary, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY));
         TickInfo memory expected = TickInfo(cumls.fundingX96, cumls.fundingDivSqrtPX192, cumls.lpFeeGrowthGlobalX128);
-        assertEq(abi.encode(_tick(boundary)), abi.encode(expected));
+        assertEq(_tick(boundary), expected);
         _assertPoolReconciles();
     }
 
@@ -137,11 +135,11 @@ contract TickLifecycleTest is Base {
         openMaker(params);
         int24 kept = shareLower ? MAKER_1_TICK_LOWER : MAKER_1_TICK_UPPER;
         int24 deleted = shareLower ? MAKER_1_TICK_UPPER : MAKER_1_TICK_LOWER;
-        bytes memory keptBefore = abi.encode(_tick(kept));
+        TickInfo memory keptBefore = _tick(kept);
         vm.expectEmit(address(perp));
         emit IPerp.TickDeleted(deleted);
         _remove(posIds.maker1);
-        assertEq(abi.encode(_tick(kept)), keptBefore);
+        assertEq(_tick(kept), keptBefore);
         _assertCleared(deleted);
     }
 
@@ -205,6 +203,6 @@ contract TickLifecycleTest is Base {
 
     function _assertCleared(int24 tick) internal view {
         TickInfo memory empty;
-        assertEq(abi.encode(_tick(tick)), abi.encode(empty));
+        assertEq(_tick(tick), empty);
     }
 }

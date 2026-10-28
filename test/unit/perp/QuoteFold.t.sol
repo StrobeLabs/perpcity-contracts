@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import { BalanceDelta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
@@ -14,6 +16,7 @@ import {
     Cumulatives,
     FeeFund,
     Modules,
+    OpenInterest,
     Position,
     PositionPreview,
     PricePair,
@@ -36,6 +39,7 @@ import { SpotIndexPricing } from "../../mocks/Pricing.sol";
 /// the same posId; an increase, partial reduce, or partial liquidation moves the loss such a fill could hide from the
 /// quote leg into margin (QuoteFolded), leaving equity unchanged.
 contract QuoteFoldTest is Base {
+    using SafeCastLib for *;
     using FixedPointMathLib for uint256;
     using SafeTransferLib for address;
 
@@ -45,9 +49,9 @@ contract QuoteFoldTest is Base {
         int256 funding;
         uint256 utilization;
         int256 base;
-        bytes oi;
-        bytes fees;
-        bytes solvency;
+        OpenInterest oi;
+        FeeFund fees;
+        SolvencyState solvency;
         uint256 perpBalance;
         uint256 holderBalance;
     }
@@ -227,12 +231,15 @@ contract QuoteFoldTest is Base {
         );
         vm.prank(users.taker2);
         target.adjustTaker(p);
-        assertEq(abi.encode(target.positions(id)), abi.encode(e.position));
-        assertEq(abi.encode(PerpMock(address(target)).emas()), abi.encode(e.emas));
+        assertEq(target.positions(id), e.position);
+        assertEq(PerpMock(address(target)).emas(), e.emas);
         assertEq(target.rates().lastMark, FixedPointMathLib.avg(e.swap.ammPrice, e.preview.markPrice));
-        assertEq(target.feeFund().creatorFees, e.funds.creatorFees + e.swap.creatorFeeAmt);
-        assertEq(target.feeFund().insurance, e.funds.insurance + e.swap.insuranceFeeAmt);
-        assertEq(target.feeFund().protocolFees, e.funds.protocolFees);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (e.funds.insurance + e.swap.insuranceFeeAmt).toUint80(),
+            creatorFees: (e.funds.creatorFees + e.swap.creatorFeeAmt).toUint80(),
+            protocolFees: e.funds.protocolFees
+        });
+        assertEq(target.feeFund(), expectedFees);
         assertEq(int256(USDC.balanceOf(address(target))), int256(e.marketBalance) + e.cash);
         assertEq(int256(USDC.balanceOf(users.taker2)), int256(e.walletBalance) - e.cash);
         assertEq(
@@ -313,9 +320,9 @@ contract QuoteFoldTest is Base {
         SwapResult memory openSr = _swapExpected(_perp, target);
         e.position = _perp.positions(openTaker(_perp, takerParams(holder, deposit, target, type(uint256).max)));
         e.base = _perp.fundingState().baseX96;
-        e.oi = abi.encode(_perp.openInterest());
-        e.fees = abi.encode(_perp.feeFund());
-        e.solvency = abi.encode(_perp.solvencyState());
+        e.oi = _perp.openInterest();
+        e.fees = _perp.feeFund();
+        e.solvency = _perp.solvencyState();
         e.perpBalance = USDC.balanceOf(address(_perp));
         e.holderBalance = USDC.balanceOf(holder);
         e.swap = _sumSwaps(closeSr, openSr);
@@ -339,11 +346,11 @@ contract QuoteFoldTest is Base {
             e.position.lastCumlFundingX96
         );
         _adjust(_perp, holder, posId, cash, perpDelta);
-        assertEq(abi.encode(_perp.positions(posId)), abi.encode(e.position));
+        assertEq(_perp.positions(posId), e.position);
         assertEq(_perp.fundingState().baseX96, e.base);
-        assertEq(abi.encode(_perp.openInterest()), e.oi);
-        assertEq(abi.encode(_perp.feeFund()), e.fees);
-        assertEq(abi.encode(_perp.solvencyState()), e.solvency);
+        assertEq(_perp.openInterest(), e.oi);
+        assertEq(_perp.feeFund(), e.fees);
+        assertEq(_perp.solvencyState(), e.solvency);
         assertEq(USDC.balanceOf(address(_perp)), e.perpBalance);
         assertEq(USDC.balanceOf(holder), e.holderBalance);
         assertEq(_perp.nextPosId(), nextBefore);
@@ -374,13 +381,10 @@ contract QuoteFoldTest is Base {
         Taker memory expected = target > 0
             ? Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96)
             : Taker(cumls.shortUtilPaymentsX96, cumls.shortReserveUtilPaymentsX96);
-        assertEq(abi.encode(_perp.takerDetails(posId)), abi.encode(expected), "new-side checkpoints");
+        assertEq(_perp.takerDetails(posId), expected, "new-side checkpoints");
         assertEq(_perp.positions(posId).lastCumlFundingX96, cumls.fundingX96);
         assertEq(_perp.makerDetails(posId).liquidity, 0);
-        PositionPreview memory pv = _perp.previewPosition(posId);
-        assertEq(pv.pendingFunding, 0);
-        assertEq(pv.pendingUtil, 0);
-        assertEq(pv.pendingReserveUtil, 0);
+        assertTakerSettled(_perp, posId);
     }
 
     /// @dev Adjusts `posId` by `perpDelta` on the default market and asserts it emits no QuoteFolded.

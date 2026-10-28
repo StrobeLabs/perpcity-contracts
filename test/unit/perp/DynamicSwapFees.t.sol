@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
@@ -13,6 +15,7 @@ import { DynamicSwapFeesTestBase } from "./../../utils/DynamicSwapFeesTestBase.s
 import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
 
 contract DynamicSwapFeesUnitTest is DynamicSwapFeesTestBase {
+    using SafeCastLib for *;
     using FixedPointMathLib for *;
 
     // margin of the takers that pay an aggregate swap fee rate of up to 100%
@@ -57,9 +60,10 @@ contract DynamicSwapFeesUnitTest is DynamicSwapFeesTestBase {
         uint256 id = perp.openTaker(params);
 
         assertEq(perp.positions(id).margin, FULL_FEE_TAKER_MARGIN - expected.feeFundFeeAmt);
-        assertEq(perp.feeFund().creatorFees, expected.creatorFeeAmt);
-        assertEq(perp.feeFund().protocolFees, expected.protocolFeeAmt);
-        assertEq(perp.feeFund().insurance, 0);
+        FeeFund memory expectedFees;
+        expectedFees.creatorFees = expected.creatorFeeAmt.toUint80();
+        expectedFees.protocolFees = expected.protocolFeeAmt.toUint80();
+        assertEq(perp.feeFund(), expectedFees);
     }
 
     /// @dev The module interface permits every swap-fee rate to depend on active liquidity. Creator and insurance

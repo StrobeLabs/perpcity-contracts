@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
+import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 
 /// @dev Reads the pool price so the index changes after the first swap of a flip.
 contract PoolPriceBeacon is IBeacon {
@@ -21,7 +21,7 @@ contract PoolPriceBeacon is IBeacon {
         (,, price,) = market.poolState();
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
 contract FixedBeacon is IBeacon {
@@ -43,7 +43,7 @@ contract FixedBeacon is IBeacon {
         return _index;
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
 contract RevertingBeacon is IBeacon {
@@ -55,7 +55,7 @@ contract RevertingBeacon is IBeacon {
         revert();
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
 contract ConfigurableBeacon is IBeacon {
@@ -87,10 +87,10 @@ contract ConfigurableBeacon is IBeacon {
         return rawIndex;
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
-contract NoIndexBeacon {}
+contract NoIndexBeacon { }
 
 contract ToggleBeacon is IBeacon {
     uint256 internal raw;
@@ -113,5 +113,5 @@ contract ToggleBeacon is IBeacon {
         return raw;
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }

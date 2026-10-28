@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Test } from "forge-std/Test.sol";
+import { Assertions } from "../../utils/Assertions.sol";
+
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
+import { Test } from "forge-std/Test.sol";
 import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192 } from "src/libraries/Constants.sol";
 import { PerpFundingLogic } from "src/libraries/PerpFundingLogic.sol";
 import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
@@ -10,7 +13,7 @@ import { Cumulatives, FundingState } from "src/libraries/Structs.sol";
 
 /// @dev Arithmetic properties for the fractional funding ledger. These target additivity and
 /// protocol-favouring correction rounding independently of the higher-level market tests.
-contract PerpFundingLogicFuzzTest is Test {
+contract PerpFundingLogicFuzzTest is Test, Assertions {
     using SafeCastLib for *;
     using SignedFixedPointMathLib for int256;
 
@@ -38,7 +41,7 @@ contract PerpFundingLogicFuzzTest is Test {
         PerpFundingLogic.changeLiquidity(fragmented, sqrtPrice, sqrtLower, sqrtUpper, deltaB, 0);
         PerpFundingLogic.changeLiquidity(consolidated, sqrtPrice, sqrtLower, sqrtUpper, totalDelta, 0);
 
-        _assertFundingStateEq(fragmented, consolidated);
+        assertEq(fragmented, consolidated);
     }
 
     function testFuzz_accrue_FundingCorrectionNeverCreatesAggregateClaim(
@@ -79,7 +82,10 @@ contract PerpFundingLogicFuzzTest is Test {
         int128 fundingAccruedX96,
         uint128 makerLiquidity,
         uint160 sqrtPrice
-    ) public pure {
+    )
+        public
+        pure
+    {
         inventoryX96 = int128(bound(inventoryX96, -(int256(1) << 110), int256(1) << 110));
         fundingAccruedX96 = int128(bound(fundingAccruedX96, -(int256(1) << 110), int256(1) << 110));
         makerLiquidity = uint128(bound(makerLiquidity, 1, type(uint128).max));
@@ -103,9 +109,9 @@ contract PerpFundingLogicFuzzTest is Test {
         int256 expected = numerator / denominator;
         if (numerator > 0 && numerator % denominator != 0) ++expected;
         assertEq(cumls.fundingCorrectionX128 - 31, expected, "one rational ceiling, both signs");
-        int256 error = expected * denominator - numerator;
-        assertGe(error, 0, "correction never rounds toward a receiver");
-        assertLt(error, denominator, "correction is the least payer-rounded integer");
+        int256 roundingExcess = expected * denominator - numerator;
+        assertGe(roundingExcess, 0, "correction never rounds toward a receiver");
+        assertLt(roundingExcess, denominator, "correction is the least payer-rounded integer");
     }
 
     // Helpers
@@ -123,11 +129,5 @@ contract PerpFundingLogicFuzzTest is Test {
         b = uint160(bound(b, uint256(a) + 1, MAX_SQRT_PRICE_X96 - 1));
         c = uint160(bound(c, uint256(b) + 1, MAX_SQRT_PRICE_X96));
         return (a, b, c);
-    }
-
-    function _assertFundingStateEq(FundingState memory a, FundingState memory b) internal pure {
-        assertEq(a.baseX96, b.baseX96);
-        assertEq(a.inventoryX96, b.inventoryX96);
-        assertEq(a.makerLiquidity, b.makerLiquidity);
     }
 }

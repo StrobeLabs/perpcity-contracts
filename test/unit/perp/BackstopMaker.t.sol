@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
@@ -189,16 +188,16 @@ contract BackstopMakerTest is Base {
 
         Position memory afterPos = perp.positions(posIds.maker1);
         Maker memory afterMaker = perp.makerDetails(posIds.maker1);
-        assertEq(afterPos.margin, expectedMargin);
-        assertEq(BalanceDelta.unwrap(afterPos.delta), BalanceDelta.unwrap(before.position.delta));
-        assertEq(afterPos.lastCumlFundingX96, before.cumls.fundingX96);
-        assertEq(afterMaker.tickLower, before.maker.tickLower);
-        assertEq(afterMaker.tickUpper, before.maker.tickUpper);
-        assertEq(afterMaker.liquidity, before.maker.liquidity);
-        assertEq(afterMaker.lastCumlFunding.belowX96, before.checkpoint.belowX96);
-        assertEq(afterMaker.lastCumlFunding.withinInventoryX192, before.checkpoint.withinInventoryX192);
-        assertEq(afterMaker.lastFundingCorrectionX128, before.cumls.fundingCorrectionX128);
-        assertEq(afterMaker.lastLpFeeGrowthInsideX128, before.lpCheckpoint);
+        assertEq(afterPos, Position(before.position.delta, expectedMargin, before.cumls.fundingX96));
+        Maker memory expectedMaker = Maker({
+            tickLower: before.maker.tickLower,
+            tickUpper: before.maker.tickUpper,
+            liquidity: before.maker.liquidity,
+            lastLpFeeGrowthInsideX128: before.lpCheckpoint,
+            lastCumlFunding: before.checkpoint,
+            lastFundingCorrectionX128: before.cumls.fundingCorrectionX128
+        });
+        assertEq(afterMaker, expectedMaker);
         assertEq(USDC.balanceOf(users.backstopper), before.payerBalance - BACKSTOP_MARGIN);
         assertEq(USDC.balanceOf(address(perp)), before.perpBalance + BACKSTOP_MARGIN);
         assertEq(perp.solvencyState().totalMargin, before.totalMargin + BACKSTOP_MARGIN);
@@ -216,9 +215,7 @@ contract BackstopMakerTest is Base {
         );
         (tick, sqrtPrice, price, liquidity) = perp.poolState();
         assertEq(abi.encode(tick, sqrtPrice, price, liquidity), before.poolState);
-        PositionPreview memory afterPreview = perp.previewPosition(posIds.maker1);
-        assertEq(afterPreview.pendingFunding, 0);
-        assertEq(afterPreview.pendingLpFees, 0);
+        assertMakerSettled(perp, posIds.maker1);
     }
 
     function test_backstopMaker_SelfRecipientPreservesOwnership() public whenBackstoppableMaker {

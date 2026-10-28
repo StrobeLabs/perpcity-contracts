@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
-import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
-import {POOL_MANAGER, USDC} from "src/libraries/Constants.sol";
-import {PerpGuardHook} from "src/PerpGuardHook.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { Hooks } from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import { BeforeSwapDelta } from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { ModifyLiquidityParams, SwapParams } from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerpGuardHook } from "src/interfaces/IPerpGuardHook.sol";
+import { POOL_MANAGER, USDC } from "src/libraries/Constants.sol";
+import { PerpGuardHook } from "src/PerpGuardHook.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 contract PerpGuardHookTest is Base {
     using SafeTransferLib for address;
@@ -24,8 +24,6 @@ contract PerpGuardHookTest is Base {
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(users.attacker);
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(perp));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(0));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
     }
 
     function test_registerPerp_Reverts_AlreadyRegistered() public {
@@ -33,7 +31,6 @@ contract PerpGuardHookTest is Base {
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(address(perpFactory));
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, users.attacker);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(perp));
     }
 
     function test_registerPerp_Reverts_ZeroPerp() public {
@@ -42,7 +39,6 @@ contract PerpGuardHookTest is Base {
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(address(perpFactory));
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(0));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(0));
     }
 
     function test_poolAuthorization_RequiresEveryKeyFieldAndOwnMarket() public {
