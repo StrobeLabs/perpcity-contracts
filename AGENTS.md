@@ -22,9 +22,6 @@ changes or the user explicitly asks.
   defaults are not deployment records; follow the flow in `justfile` rather than hand-editing them.
 - Run formatting and the affected test partition before committing. Run the production size check when deployable code
   changes. Read `justfile` and the workflows for the current checks.
-- Builds are slow (`via_ir`, high optimizer runs), and concurrent builds race on `out/` and `cache/`. Spawned subagents
-  must not build or test. The spawning agent waits for all of them to finish, builds and tests once, routes failures
-  back to the owning subagent, and reruns only the affected checks.
 - Preserve required CI jobs and aggregate gates; keep them unconditional and coordinate check-name changes with branch
   rules. Read the workflows for current test routing.
 - Market tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them explicitly and use
