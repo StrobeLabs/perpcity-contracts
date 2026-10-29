@@ -805,6 +805,8 @@ interface IPerp {
     /// Notes:
     /// - Adds USDC in place without swapping or removing liquidity. Restoration uses full equity, unlike
     /// liquidation eligibility; meeting the floor can leave the position immediately liquidatable.
+    /// - The caller cannot set an expected position: a liquidation executed first can shrink it and its equity,
+    /// and this call still charges the full marginIn.
     ///
     /// Requirements:
     /// - The position must exist and be a maker; the deadline must not have passed.
@@ -891,6 +893,8 @@ interface IPerp {
     /// Notes:
     /// - Adds USDC in place without swapping or removing liquidity. Restoration uses full equity, unlike
     /// liquidation eligibility; meeting the floor can leave the position immediately liquidatable.
+    /// - The caller cannot set an expected position: a liquidation executed first can shrink it and its equity,
+    /// and this call still charges the full marginIn.
     ///
     /// Requirements:
     /// - The position must exist and be a taker; the deadline must not have passed.
