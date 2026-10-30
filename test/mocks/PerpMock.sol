@@ -3,11 +3,13 @@ pragma solidity 0.8.30;
 
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
 import { PerpAmmLogic } from "src/libraries/PerpAmmLogic.sol";
 import { PerpLiquidationLogic } from "src/libraries/PerpLiquidationLogic.sol";
 import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import { PerpUtilizationLogic } from "src/libraries/PerpUtilizationLogic.sol";
 import {
+    BitmapCache,
     Cumulatives,
     FeeFund,
     FundingState,
@@ -244,6 +246,19 @@ contract PerpMock is Perp, IPerpMockExtension {
         return PerpLogic.makerMarkLiqFeeBase(delta, sqrtPriceL, sqrtPriceU, liquidity, liquidityAmount, markP);
     }
 
+    function nextInitializedTickWithinOneWord(
+        PoolId poolId_,
+        int24 tick,
+        bool lte,
+        BitmapCache calldata bitmap
+    )
+        external
+        view
+        returns (int24 next, bool initialized)
+    {
+        return PerpAmmLogic.nextInitializedTickWithinOneWord(poolId_, tick, lte, bitmap);
+    }
+
     function realizeReserve(uint256 posId, int128 perpDelta) external returns (uint256 insuranceCredit) {
         return PerpLogic.realizeReserve(_s, posId, _s.takers[posId], perpDelta);
     }
@@ -254,6 +269,18 @@ contract PerpMock is Perp, IPerpMockExtension {
 
     function removeSwapFeesFromMargin(SwapResult calldata sr) external {
         PerpLogic.removeSwapFeesFromMargin(_s, sr);
+    }
+
+    function reserveAccrued(
+        Cumulatives calldata cumls,
+        Taker calldata taker,
+        int128 perpDelta
+    )
+        external
+        pure
+        returns (uint256)
+    {
+        return PerpUtilizationLogic.reserveAccrued(cumls, taker, perpDelta);
     }
 
     function rotatePhysicalCapacity(int256 perpDelta, int256 filledPerpDelta) external {

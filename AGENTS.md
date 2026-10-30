@@ -28,16 +28,21 @@ changes or the user explicitly asks.
   `createPerp` for additional markets so user approvals are set. Invariants use their own setup and `hevm`. When
   replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports and dependency APIs before
   reusing helpers.
-- In the `default` and `deep` profiles, regular tests compile without `via_ir`; `src/`, scripts and `test/mocks/` retain
-  IR artifacts. `test/unit/script/` also uses IR and deploys its own stack instead of inheriting `Base`. Compilation
-  restrictions also constrain importers, so IR code in these profiles must not import `Base` or `test/utils/`.
+- In the `default` and `deep` profiles, regular tests and the invariant harness compile without `via_ir` or the
+  optimizer; `src/`, scripts, `test/mocks/` and `test/invariant/mirrors/` retain optimized IR artifacts.
+  `test/unit/script/` also uses IR and deploys its own stack instead of inheriting `Base`. Compilation restrictions also
+  constrain importers, so IR code in these profiles must not import `Base` or `test/utils/`.
 - Tests without `via_ir` must not import `Perp`, `PerpFactory`, the linked `Perp*Logic` libraries, `PerpMock` or
   `PerpV2`: deploy them with `deployCode` and use their interfaces. `Base` types the protocol contracts by their
   interfaces; its markets run `PerpMock`, typed `IPerpMock`. Library suites inherit `Base`, seed `perp` through the
-  mock's setters and call its library mirrors. Add a mirror rather than an import.
-- Build and run `test/invariant/` only under the `echidna` profile and `benchmark/` only under `benchmark`; regular
-  builds and tests exclude both. These profiles clear the compilation restrictions, so their suites and imported helpers
-  compile with IR. Benchmarks reuse `Base` with production `Perp`.
+  mock's setters and call its library mirrors. Add a mirror rather than an import. The invariant harness deploys through
+  `hevm.getCode` and calls library mirrors on a standalone `PerpMock`, which `test/invariant/mirrors/` imports for the
+  `echidna` build. Legacy codegen reaches only 16 stack slots, so bundle harness locals into memory structs or split
+  functions instead of reverting to IR.
+- Regular builds and tests include `test/invariant/`, so `forge test` runs `EchidnaPropertiesInvariantTest`. The
+  `echidna` profile builds the Echidna campaign with IR and links the libraries at the `echidna.yaml` addresses, since
+  echidna_custom's `getCode` accepts only linked bytecode. Build `benchmark/` only under `benchmark`, which clears the
+  compilation restrictions and reuses `Base` with production `Perp`.
 - Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit tests own
   function guards, arithmetic and storage behavior, even with a market fixture. Integration tests exercise real product
   contracts together; do not mock product modules or repeat unit-owned internal logic. Document external oracle and

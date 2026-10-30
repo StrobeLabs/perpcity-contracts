@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { IFees } from "src/interfaces/modules/IFees.sol";
 import { MIN_TICK, MAX_TICK, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
@@ -12,7 +13,6 @@ import {
     OpenMakerParams,
     OpenTakerParams
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { FlatMarginRatios } from "./../../mocks/MarginRatios.sol";
 import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol";
 import { PostconditionsPerp } from "./postconditions/PostconditionsPerp.sol";
@@ -32,14 +32,14 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         OpenMakerParams memory p =
             _openMakerPreconditions(actorSeed, marginRaw, liquidityRaw, tickLowerRaw, tickUpperRaw, rangeSeed);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (p)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.openMaker, (p)));
         _openMakerPostconditions(success, rd, p);
     }
 
     function adjustMaker(uint256 posSeed, int128 marginDeltaRaw, int128 liquidityDeltaRaw) public {
         AdjustMakerParams memory p = _adjustMakerPreconditions(posSeed, marginDeltaRaw, liquidityDeltaRaw);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.adjustMaker, (p)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.adjustMaker, (p)));
         _adjustMakerPostconditions(success, rd, p);
     }
 
@@ -57,7 +57,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         MoveMakerParams memory p =
             _moveMakerPreconditions(posSeed, lowerRaw, upperRaw, liquidityRaw, marginRaw, rangeSeed);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.moveMaker, (p)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.moveMaker, (p)));
         _moveMakerPostconditions(success, rd, p);
     }
 
@@ -66,7 +66,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
             _liquidateMakerPreconditions(posSeed, recipientSeed, liquidityAmountRaw);
         if (caller == address(0)) return;
         (bool success, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.liquidateMaker, (posId, feeRecipient, amount)));
+            _call(address(perp), abi.encodeCall(IPerp.liquidateMaker, (posId, feeRecipient, amount)));
         _liquidateMakerPostconditions(success, rd, posId);
     }
 
@@ -74,8 +74,9 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         (uint256 posId, uint128 marginIn, address positionRecipient) =
             _backstopMakerPreconditions(posSeed, recipientSeed, marginRaw);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.backstopMaker, (posId, marginIn, positionRecipient, _deadline())));
+        (bool success, bytes memory rd) = _call(
+            address(perp), abi.encodeCall(IPerp.backstopMaker, (posId, marginIn, positionRecipient, _deadline()))
+        );
         _backstopMakerPostconditions(success, rd, posId, marginIn, positionRecipient);
     }
 
@@ -83,7 +84,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         OpenTakerParams memory p = _openTakerPreconditions(actorSeed, marginRaw, perpDeltaRaw);
         if (caller == address(0)) return;
         _armBandCheck();
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openTaker, (p)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.openTaker, (p)));
         _openTakerPostconditions(success, rd, p);
     }
 
@@ -91,7 +92,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         AdjustTakerParams memory p = _adjustTakerPreconditions(posSeed, marginDeltaRaw, perpDeltaRaw, reduceOnly);
         if (caller == address(0)) return;
         if (p.perpDelta != 0) _armBandCheck();
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.adjustTaker, (p)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.adjustTaker, (p)));
         _adjustTakerPostconditions(success, rd, p);
     }
 
@@ -101,7 +102,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         if (caller == address(0)) return;
         _armBandCheck();
         (bool success, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (posId, feeRecipient, amount)));
+            _call(address(perp), abi.encodeCall(IPerp.liquidateTaker, (posId, feeRecipient, amount)));
         _liquidateTakerPostconditions(success, rd, posId);
     }
 
@@ -109,15 +110,16 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         (uint256 posId, uint128 marginIn, address positionRecipient) =
             _backstopTakerPreconditions(posSeed, recipientSeed, marginRaw);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.backstopTaker, (posId, marginIn, positionRecipient, _deadline())));
+        (bool success, bytes memory rd) = _call(
+            address(perp), abi.encodeCall(IPerp.backstopTaker, (posId, marginIn, positionRecipient, _deadline()))
+        );
         _backstopTakerPostconditions(success, rd, posId, marginIn, positionRecipient);
     }
 
     function donate(uint128 amountRaw) public {
         uint128 amount = _donatePreconditions(amountRaw);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.donate, (amount)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.donate, (amount)));
         _donatePostconditions(success, rd, amount);
     }
 
@@ -126,7 +128,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function touch() public returns (bool success) {
         caller = actors.pick(0);
         bytes memory rd;
-        (success, rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
+        (success, rd) = _call(address(perp), abi.encodeCall(IPerp.touch, ()));
         _touchPostconditions(success, rd);
     }
 
@@ -155,48 +157,48 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function _setProbeFees(IFees fees) private returns (bool success) {
         caller = governor;
         bytes memory rd;
-        (success, rd) = _call(address(perp), abi.encodeCall(Perp.setFeesModule, (fees)));
+        (success, rd) = _call(address(perp), abi.encodeCall(IPerp.setFeesModule, (fees)));
         _perpWritePostconditions(success, rd);
     }
 
     function syncProtocolFee() public {
         caller = actors.pick(0);
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.syncProtocolFee, ()));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.syncProtocolFee, ()));
         _syncProtocolFeePostconditions(success, rd);
     }
 
     function collectCreatorFees(uint256 recipientSeed) public {
         address recipient = _collectFeesPreconditions(FEE_RECIPIENT, recipientSeed);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.collectCreatorFees, (recipient)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.collectCreatorFees, (recipient)));
         _collectFeesPostconditions(success, rd);
     }
 
     function collectProtocolFees(uint256 recipientSeed) public {
         address recipient = _collectFeesPreconditions(owner, recipientSeed);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.collectProtocolFees, (recipient)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.collectProtocolFees, (recipient)));
         _collectFeesPostconditions(success, rd);
     }
 
     function setPermissionlessDonationsEnabled(bool enabled) public {
         caller = FEE_RECIPIENT;
         (bool success, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.setPermissionlessDonationsEnabled, (enabled)));
+            _call(address(perp), abi.encodeCall(IPerp.setPermissionlessDonationsEnabled, (enabled)));
         _setDonationsPostconditions(success, rd);
     }
 
     function lowerTvlCap(uint256 capSeed) public {
         uint256 newTvlCap = _lowerTvlCapPreconditions(capSeed);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.lowerTvlCap, (newTvlCap)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.lowerTvlCap, (newTvlCap)));
         _tvlCapPostconditions(success, rd);
     }
 
     function setTvlCap(uint256 capSeed) public {
         uint256 newTvlCap = _setTvlCapPreconditions(capSeed);
         if (caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.setTvlCap, (newTvlCap)));
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.setTvlCap, (newTvlCap)));
         _tvlCapPostconditions(success, rd);
     }
 
@@ -220,7 +222,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         bytes32 controllerBefore = _surplusControllerState();
 
         hevm.prank(governor);
-        (bool ok, bytes memory rd) = address(perp).call(abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT)));
+        (bool ok, bytes memory rd) = address(perp).call(abi.encodeCall(IPerp.claimSurplus, (FEE_RECIPIENT)));
         if (!ok) {
             if (cap != 0 || keccak256(rd) != keccak256(abi.encodeWithSelector(Errors.NoSurplus.selector))) {
                 store.markClaimSurplusMismatch();
@@ -276,7 +278,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _armBandCheck();
         _snapshotFunding(takerId);
         (bool liqOk, bytes memory liqRd) =
-            _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
+            _call(address(perp), abi.encodeCall(IPerp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
         _liquidateTakerPostconditions(liqOk, liqRd, takerId);
     }
 
@@ -345,7 +347,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         FlatMarginRatios riskRatios = new FlatMarginRatios(4e6, 3e6, 2e6, 4e6, 3e6, 2e6);
         caller = governor;
         bytes memory rd;
-        (ok, rd) = _call(address(perp), abi.encodeCall(Perp.setMarginRatiosModule, (riskRatios)));
+        (ok, rd) = _call(address(perp), abi.encodeCall(IPerp.setMarginRatiosModule, (riskRatios)));
         _perpWritePostconditions(ok, rd);
     }
 
@@ -354,7 +356,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _snapshotFunding(posId);
         caller = actor;
         (bool ok, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.liquidateMaker, (posId, feeRecipient, amount)));
+            _call(address(perp), abi.encodeCall(IPerp.liquidateMaker, (posId, feeRecipient, amount)));
         _liquidateMakerPostconditions(ok, rd, posId);
     }
 
@@ -364,7 +366,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         caller = actor;
         _armBandCheck();
         (bool ok, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (posId, feeRecipient, amount)));
+            _call(address(perp), abi.encodeCall(IPerp.liquidateTaker, (posId, feeRecipient, amount)));
         _liquidateTakerPostconditions(ok, rd, posId);
     }
 
@@ -374,7 +376,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _fundAndApprove(actor, address(perp), marginIn);
         caller = actor;
         (bool ok, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.backstopMaker, (posId, marginIn, recipient, _deadline())));
+            _call(address(perp), abi.encodeCall(IPerp.backstopMaker, (posId, marginIn, recipient, _deadline())));
         _backstopMakerPostconditions(ok, rd, posId, marginIn, recipient);
     }
 
@@ -384,7 +386,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _fundAndApprove(actor, address(perp), marginIn);
         caller = actor;
         (bool ok, bytes memory rd) =
-            _call(address(perp), abi.encodeCall(Perp.backstopTaker, (posId, marginIn, recipient, _deadline())));
+            _call(address(perp), abi.encodeCall(IPerp.backstopTaker, (posId, marginIn, recipient, _deadline())));
         _backstopTakerPostconditions(ok, rd, posId, marginIn, recipient);
     }
 
@@ -404,7 +406,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         caller = taker.holder;
         _fundAndApprove(caller, address(perp), taker.margin);
         _armBandCheck();
-        (bool takerOk, bytes memory takerRd) = _call(address(perp), abi.encodeCall(Perp.openTaker, (taker)));
+        (bool takerOk, bytes memory takerRd) = _call(address(perp), abi.encodeCall(IPerp.openTaker, (taker)));
         _openTakerPostconditions(takerOk, takerRd, taker);
         if (!takerOk) return (0, 0, false);
 
@@ -416,7 +418,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function _execOpenMaker(OpenMakerParams memory p) private returns (bool ok, bytes memory rd) {
         caller = p.holder;
         _fundAndApprove(caller, address(perp), p.margin);
-        (ok, rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (p)));
+        (ok, rd) = _call(address(perp), abi.encodeCall(IPerp.openMaker, (p)));
         _openMakerPostconditions(ok, rd, p);
     }
 }

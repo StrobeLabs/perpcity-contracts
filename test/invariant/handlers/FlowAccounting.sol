@@ -7,10 +7,8 @@ import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE } from "src/libraries/Constants.sol";
-import { PerpAmmLogic } from "src/libraries/PerpAmmLogic.sol";
-import { PerpLiquidationLogic } from "src/libraries/PerpLiquidationLogic.sol";
-import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -26,7 +24,6 @@ import {
     PricePair,
     SolvencyState
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { Setup } from "./../Setup.sol";
 
 /// @dev Log-free observations for both Echidna and Foundry. Wallet balances measure actual exits; a shadow of
@@ -68,6 +65,18 @@ abstract contract FlowAccounting is Setup {
         uint24 insFeeRate;
     }
 
+    struct LiquidationTerms {
+        int256 a0;
+        int256 a1;
+        uint256 remainingLiquidity;
+        uint256 value;
+        int256 pnl;
+        uint256 nominalFee;
+        int256 equity;
+        uint256 fee;
+        bool fullClose;
+    }
+
     function _wallets() internal view returns (uint256 sum) {
         for (uint256 i; i < 4; ++i) {
             sum += SafeTransferLib.balanceOf(USDC, actors.pick(i));
@@ -86,24 +95,24 @@ abstract contract FlowAccounting is Setup {
         for (uint256 i; i < args.length; ++i) {
             args[i] = data[i + 4];
         }
-        if (f.selector == Perp.openMaker.selector) {
+        if (f.selector == IPerp.openMaker.selector) {
             f.ingress = abi.decode(args, (OpenMakerParams)).margin;
-        } else if (f.selector == Perp.openTaker.selector) {
+        } else if (f.selector == IPerp.openTaker.selector) {
             f.ingress = abi.decode(args, (OpenTakerParams)).margin;
-        } else if (f.selector == Perp.adjustMaker.selector) {
+        } else if (f.selector == IPerp.adjustMaker.selector) {
             AdjustMakerParams memory p = abi.decode(args, (AdjustMakerParams));
             (f.posId, f.marginDelta, f.liquidityDelta) = (p.posId, p.marginDelta, p.liquidityDelta);
-        } else if (f.selector == Perp.moveMaker.selector) {
+        } else if (f.selector == IPerp.moveMaker.selector) {
             MoveMakerParams memory p = abi.decode(args, (MoveMakerParams));
             (f.posId, f.marginDelta) = (p.posId, p.marginDelta);
-        } else if (f.selector == Perp.adjustTaker.selector) {
+        } else if (f.selector == IPerp.adjustTaker.selector) {
             AdjustTakerParams memory p = abi.decode(args, (AdjustTakerParams));
             (f.posId, f.marginDelta) = (p.posId, p.marginDelta);
-        } else if (f.selector == Perp.liquidateMaker.selector || f.selector == Perp.liquidateTaker.selector) {
+        } else if (f.selector == IPerp.liquidateMaker.selector || f.selector == IPerp.liquidateTaker.selector) {
             (f.posId,, f.amount) = abi.decode(args, (uint256, address, uint128));
-        } else if (f.selector == Perp.backstopMaker.selector || f.selector == Perp.backstopTaker.selector) {
+        } else if (f.selector == IPerp.backstopMaker.selector || f.selector == IPerp.backstopTaker.selector) {
             (f.posId, f.ingress,,) = abi.decode(args, (uint256, uint128, address, uint64));
-        } else if (f.selector == Perp.donate.selector) {
+        } else if (f.selector == IPerp.donate.selector) {
             f.ingress = abi.decode(args, (uint128));
         }
         if (f.marginDelta > 0) f.ingress = uint128(f.marginDelta);
@@ -134,9 +143,9 @@ abstract contract FlowAccounting is Setup {
 
         int256 d0 = int256(POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId())) - int256(f.claim0);
         int256 d1 = int256(POOL_MANAGER.balanceOf(address(perp), perp.currency1().toId())) - int256(f.claim1);
-        bool swap = f.selector == Perp.openTaker.selector || f.selector == Perp.adjustTaker.selector
-            || f.selector == Perp.liquidateTaker.selector;
-        if (f.selector == Perp.donate.selector) {
+        bool swap = f.selector == IPerp.openTaker.selector || f.selector == IPerp.adjustTaker.selector
+            || f.selector == IPerp.liquidateTaker.selector;
+        if (f.selector == IPerp.donate.selector) {
             uint256 remaining = _insuranceIn(f, f.ingress);
             f.margin += f.ingress - remaining;
         } else {
@@ -154,7 +163,7 @@ abstract contract FlowAccounting is Setup {
             // the open swap's quote stays on the position.
             int256 oldPerp = f.position.delta.amount0();
             int256 newPerp = oldPerp + d0;
-            int256 openQuote = f.selector == Perp.adjustTaker.selector && oldPerp != 0 && newPerp != 0
+            int256 openQuote = f.selector == IPerp.adjustTaker.selector && oldPerp != 0 && newPerp != 0
                 && (oldPerp < 0) != (newPerp < 0)
                 ? int256(perp.positions(f.posId).delta.amount1())
                 : int256(0);
@@ -165,19 +174,19 @@ abstract contract FlowAccounting is Setup {
         }
 
         uint256 reserveMarginDebit;
-        bool realizesReserve = f.selector == Perp.adjustTaker.selector || f.selector == Perp.liquidateTaker.selector
-            || f.selector == Perp.backstopTaker.selector;
+        bool realizesReserve = f.selector == IPerp.adjustTaker.selector || f.selector == IPerp.liquidateTaker.selector
+            || f.selector == IPerp.backstopTaker.selector;
         if (realizesReserve && f.preview.pendingReserveUtil != 0) {
             reserveMarginDebit = _insuranceIn(f, f.preview.pendingReserveUtil);
         }
 
-        bool isLiq = f.selector == Perp.liquidateMaker.selector || f.selector == Perp.liquidateTaker.selector;
+        bool isLiq = f.selector == IPerp.liquidateMaker.selector || f.selector == IPerp.liquidateTaker.selector;
         if (isLiq) {
             _liquidationFlow(f, d0, d1, swapFees, feeMarginDebit, reserveMarginDebit);
         } else {
             f.margin -= feeMarginDebit;
             f.margin -= reserveMarginDebit;
-            if (f.selector == Perp.adjustMaker.selector || f.selector == Perp.adjustTaker.selector) {
+            if (f.selector == IPerp.adjustMaker.selector || f.selector == IPerp.adjustTaker.selector) {
                 if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
                 bool removed = f.maker.liquidity == 0 || int256(uint256(f.maker.liquidity)) + f.liquidityDelta == 0;
                 if (removed && int256(f.position.delta.amount0()) + d0 == 0) {
@@ -186,11 +195,11 @@ abstract contract FlowAccounting is Setup {
                     if (equity < 0) flowMismatch = true;
                     else _payout(f, uint256(equity));
                 }
-            } else if (f.selector == Perp.moveMaker.selector) {
+            } else if (f.selector == IPerp.moveMaker.selector) {
                 if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
-            } else if (f.selector == Perp.collectCreatorFees.selector) {
+            } else if (f.selector == IPerp.collectCreatorFees.selector) {
                 f.creatorFees = 0;
-            } else if (f.selector == Perp.collectProtocolFees.selector) {
+            } else if (f.selector == IPerp.collectProtocolFees.selector) {
                 f.protocolFees = 0;
             }
         }
@@ -213,60 +222,62 @@ abstract contract FlowAccounting is Setup {
     )
         private
     {
-        int256 a0 = int256(f.position.delta.amount0()) + d0;
-        int256 a1 = int256(f.position.delta.amount1()) + d1;
-        uint256 remainingLiquidity = f.maker.liquidity == 0 ? 0 : f.maker.liquidity - f.amount;
-        (uint256 value, int256 pnl) = PerpLogic.valPnl(
-            toBalanceDelta(int128(a0), int128(a1)),
+        LiquidationTerms memory t;
+        t.a0 = int256(f.position.delta.amount0()) + d0;
+        t.a1 = int256(f.position.delta.amount1()) + d1;
+        t.remainingLiquidity = f.maker.liquidity == 0 ? 0 : f.maker.liquidity - f.amount;
+        _valueLiquidation(f, t);
+        t.equity = f.preview.settledMargin - int256(swapFees) + t.pnl;
+        // A full taker liquidation closes even if it writes off an unfilled remainder (valued in pnl).
+        t.fullClose = f.maker.liquidity == 0
+            ? f.amount == _abs(f.position.delta.amount0())
+            : t.remainingLiquidity == 0 && t.a0 == 0;
+        t.fee = f.maker.liquidity == 0 ? _takerLiqFee(f, t) : t.nominalFee.min(f.preview.payableLiqFee);
+        if (t.fullClose && t.equity < 0) _realizeDeficit(f, uint256(-t.equity));
+        f.margin -= feeMarginDebit;
+        f.margin -= reserveMarginDebit;
+        if (t.fullClose && t.equity >= 0) _payout(f, uint256(t.equity) - t.fee);
+        _payout(f, t.fee);
+    }
+
+    function _valueLiquidation(Flow memory f, LiquidationTerms memory t) private view {
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(f.maker.tickLower);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(f.maker.tickUpper);
+        (t.value, t.pnl) = logic.valPnl(
+            toBalanceDelta(int128(t.a0), int128(t.a1)),
             f.sqrtPrice,
-            TickMath.getSqrtPriceAtTick(f.maker.tickLower),
-            TickMath.getSqrtPriceAtTick(f.maker.tickUpper),
-            uint128(remainingLiquidity),
+            sqrtLower,
+            sqrtUpper,
+            uint128(t.remainingLiquidity),
             f.preview.markPrice
         );
         uint256 feeBase = f.maker.liquidity == 0
             ? f.amount.fullMulDiv(f.preview.markPrice, Q96)
-            : PerpLogic.makerMarkLiqFeeBase(
-                f.position.delta,
-                TickMath.getSqrtPriceAtTick(f.maker.tickLower),
-                TickMath.getSqrtPriceAtTick(f.maker.tickUpper),
-                f.maker.liquidity,
-                uint128(f.amount),
-                f.preview.markPrice
+            : logic.makerMarkLiqFeeBase(
+                f.position.delta, sqrtLower, sqrtUpper, f.maker.liquidity, uint128(f.amount), f.preview.markPrice
             );
-        uint256 nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
-        int256 equity = f.preview.settledMargin - int256(swapFees) + pnl;
-        uint256 fee;
-        // A full taker liquidation closes even if it writes off an unfilled remainder (valued in pnl).
-        bool fullClose =
-            f.maker.liquidity == 0 ? f.amount == _abs(f.position.delta.amount0()) : remainingLiquidity == 0 && a0 == 0;
-        if (f.maker.liquidity == 0) {
-            // Production PriceImpact keys off the mark, so the zero spots match the band liquidateTaker reserved.
-            Modules memory modules = perp.modules();
-            uint256 reserve;
-            if (a0 != 0) {
-                (uint256 sqrtMin, uint256 sqrtMax) =
-                    modules.priceImpact.sqrtPriceBounds(0, 0, 0, 0, f.preview.markPrice);
-                reserve = PerpLiquidationLogic.takerCloseReserve(
-                    int128(a0), value, sqrtMin, sqrtMax, modules.fees.maxSwapFee() + MAX_PROTOCOL_FEE
-                );
-            }
-            fee = PerpLogic.capLiqFee(nominalFee, equity - int256(reserve));
-        } else {
-            fee = nominalFee.min(f.preview.payableLiqFee);
+        t.nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
+    }
+
+    function _takerLiqFee(Flow memory f, LiquidationTerms memory t) private view returns (uint256) {
+        // Production PriceImpact keys off the mark, so the zero spots match the band liquidateTaker reserved.
+        Modules memory modules = perp.modules();
+        uint256 reserve;
+        if (t.a0 != 0) {
+            (uint256 sqrtMin, uint256 sqrtMax) = modules.priceImpact.sqrtPriceBounds(0, 0, 0, 0, f.preview.markPrice);
+            reserve = logic.takerCloseReserve(
+                int128(t.a0), t.value, sqrtMin, sqrtMax, modules.fees.maxSwapFee() + MAX_PROTOCOL_FEE
+            );
         }
-        if (fullClose && equity < 0) {
-            uint256 deficit = uint256(-equity);
-            uint256 consumed = deficit.min(f.insurance);
-            store.recordRealization(deficit, consumed);
-            f.insurance -= consumed;
-            f.margin += consumed;
-            f.debt += deficit - consumed;
-        }
-        f.margin -= feeMarginDebit;
-        f.margin -= reserveMarginDebit;
-        if (fullClose && equity >= 0) _payout(f, uint256(equity) - fee);
-        _payout(f, fee);
+        return logic.capLiqFee(t.nominalFee, t.equity - int256(reserve));
+    }
+
+    function _realizeDeficit(Flow memory f, uint256 deficit) private {
+        uint256 consumed = deficit.min(f.insurance);
+        store.recordRealization(deficit, consumed);
+        f.insurance -= consumed;
+        f.margin += consumed;
+        f.debt += deficit - consumed;
     }
 
     /// @dev One swap's protocol, creator, and insurance fees, applied to the fee fund and debt in accrueSwapFees order.
@@ -313,7 +324,7 @@ abstract contract FlowAccounting is Setup {
         bool sell = endSqrt < startSqrt;
         while (true) {
             (int24 next, bool initialized) =
-                PerpAmmLogic.nextInitializedTickWithinOneWord(perp.poolId(), tick, sell, BitmapCache(0, 0));
+                logic.nextInitializedTickWithinOneWord(perp.poolId(), tick, sell, BitmapCache(0, 0));
             bool last = sell ? next <= endTick : next > endTick;
             uint160 sqrt = last ? endSqrt : TickMath.getSqrtPriceAtTick(next);
             (,, uint24 rate) = perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));

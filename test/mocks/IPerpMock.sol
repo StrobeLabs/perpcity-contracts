@@ -3,9 +3,11 @@ pragma solidity 0.8.30;
 
 import { IUnlockCallback } from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
 
 import { IPerp } from "src/interfaces/IPerp.sol";
 import {
+    BitmapCache,
     Cumulatives,
     FeeFund,
     FundingState,
@@ -199,6 +201,17 @@ interface IPerpMockExtension {
         pure
         returns (uint256 feeBase);
 
+    /// @dev `PerpAmmLogic.nextInitializedTickWithinOneWord`.
+    function nextInitializedTickWithinOneWord(
+        PoolId poolId,
+        int24 tick,
+        bool lte,
+        BitmapCache calldata bitmap
+    )
+        external
+        view
+        returns (int24 next, bool initialized);
+
     /// @dev `PerpLogic.realizeReserve` over this contract's storage, for the taker checkpoints stored for `posId`.
     function realizeReserve(uint256 posId, int128 perpDelta) external returns (uint256 insuranceCredit);
 
@@ -207,6 +220,16 @@ interface IPerpMockExtension {
 
     /// @dev `PerpLogic.removeSwapFeesFromMargin` over this contract's storage.
     function removeSwapFeesFromMargin(SwapResult calldata sr) external;
+
+    /// @dev `PerpUtilizationLogic.reserveAccrued`.
+    function reserveAccrued(
+        Cumulatives calldata cumls,
+        Taker calldata taker,
+        int128 perpDelta
+    )
+        external
+        pure
+        returns (uint256);
 
     /// @dev `PerpAmmLogic.rotatePhysicalCapacity` over this contract's storage.
     function rotatePhysicalCapacity(int256 perpDelta, int256 filledPerpDelta) external;

@@ -5,8 +5,8 @@ import { CustomRevert } from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 import { Pool } from "@uniswap/v4-core/src/libraries/Pool.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { Errors } from "src/libraries/Errors.sol";
-import { Perp } from "src/Perp.sol";
 import { HandlerBase } from "./../HandlerBase.sol";
 
 abstract contract PostconditionsBase is HandlerBase {
@@ -94,7 +94,7 @@ abstract contract PostconditionsBase is HandlerBase {
             return;
         }
         caller = actors.pick(0);
-        (bool success, bytes memory returnData) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
+        (bool success, bytes memory returnData) = _call(address(perp), abi.encodeCall(IPerp.touch, ()));
         _perpWritePostconditions(success, returnData);
     }
 
