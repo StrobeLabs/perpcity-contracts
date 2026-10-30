@@ -6,6 +6,8 @@ import { IdentityBeacon } from "@strobe/beacons/src/core/identity/IdentityBeacon
 import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { AccountingToken } from "src/AccountingToken.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { IPerpFactory } from "src/interfaces/IPerpFactory.sol";
 import { IFees } from "src/interfaces/modules/IFees.sol";
 import { USDC, WAD, POOL_MANAGER } from "src/libraries/Constants.sol";
 import { Modules, WithdrawalConfig } from "src/libraries/Structs.sol";
@@ -14,12 +16,11 @@ import { Funding } from "src/modules/Funding.sol";
 import { MarginRatios } from "src/modules/MarginRatios.sol";
 import { PriceImpact } from "src/modules/PriceImpact.sol";
 import { Pricing } from "src/modules/Pricing.sol";
-import { Perp } from "src/Perp.sol";
-import { PerpFactory } from "src/PerpFactory.sol";
 import { PerpGuardHook } from "src/PerpGuardHook.sol";
 import { ProtocolFeeManager } from "src/ProtocolFeeManager.sol";
 import { WithdrawalController } from "src/WithdrawalController.sol";
 import { FlatFees } from "./../mocks/Fees.sol";
+import { IPerpMockExtension } from "./../mocks/IPerpMock.sol";
 import { ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE } from "./../mocks/PoolManagerBytecode.sol";
 import { SwapFeeUtils } from "./../utils/SwapFeeUtils.sol";
 import { TestnetUSDC } from "./../utils/TestnetUSDC.sol";
@@ -48,8 +49,8 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
     TimelockController internal marketGovernor;
     ProtocolFeeManager internal protocolFeeManager;
-    PerpFactory internal perpFactory;
-    Perp internal perp;
+    IPerpFactory internal perpFactory;
+    IPerp internal perp;
     WithdrawalController internal controller;
     IdentityBeacon internal beacon;
     ECDSAVerifier internal verifier;
@@ -59,6 +60,7 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
     Store internal store;
     ActorManager internal actors;
+    IPerpMockExtension internal logic;
 
     uint256 internal initialNextPosId;
     uint256 internal initialPerpUsdc;
@@ -75,12 +77,17 @@ abstract contract Setup is Hevm, SwapFeeUtils {
         AccountingToken accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner);
         marketGovernor = _deployControllerTimelock(owner);
-        perpFactory = new PerpFactory(
-            address(accountingTokenImplementation),
-            protocolFeeManager,
-            TEST_PERP_GUARD_HOOK,
-            address(new WithdrawalController()),
-            address(new Perp())
+        perpFactory = IPerpFactory(
+            _deployArtifact(
+                "PerpFactory.sol:PerpFactory",
+                abi.encode(
+                    address(accountingTokenImplementation),
+                    protocolFeeManager,
+                    TEST_PERP_GUARD_HOOK,
+                    address(new WithdrawalController()),
+                    _deployArtifact("Perp.sol:Perp", "")
+                )
+            )
         );
         _etchWithConstructor(type(PerpGuardHook).creationCode, abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
@@ -113,7 +120,7 @@ abstract contract Setup is Hevm, SwapFeeUtils {
         });
         WithdrawalConfig memory withdrawalConfig =
             WithdrawalConfig({ capacity: 20_000e6, refillPerSecond: 50e6, challengeWindow: 1 hours });
-        perp = Perp(
+        perp = IPerp(
             perpFactory.createPerp(
                 FEE_RECIPIENT, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, withdrawalConfig
             )
@@ -136,6 +143,7 @@ abstract contract Setup is Hevm, SwapFeeUtils {
         initialActors[3] = _deriveAddr("dave");
         actors = new ActorManager(initialActors);
         store = new Store();
+        logic = IPerpMockExtension(_deployArtifact("PerpMock.sol:PerpMock", ""));
 
         initialNextPosId = perp.nextPosId();
         initialPerpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
@@ -144,6 +152,14 @@ abstract contract Setup is Hevm, SwapFeeUtils {
     function _deriveAddr(string memory name) internal returns (address derived) {
         derived = hevm.addr(uint256(keccak256(abi.encodePacked(name))));
         hevm.label(derived, name);
+    }
+
+    function _deployArtifact(string memory artifact, bytes memory args) internal returns (address deployed) {
+        bytes memory initCode = abi.encodePacked(hevm.getCode(artifact), args);
+        assembly ("memory-safe") {
+            deployed := create(0, add(initCode, 0x20), mload(initCode))
+        }
+        require(deployed != address(0), "Setup: artifact deploy failed");
     }
 
     function _etchWithConstructor(bytes memory creationCode, bytes memory args, address where) internal {

@@ -23,7 +23,6 @@ import {
     WAD,
     ONE_DAY
 } from "src/libraries/Constants.sol";
-import { PerpUtilizationLogic } from "src/libraries/PerpUtilizationLogic.sol";
 import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
 import {
     Capacity,
@@ -312,7 +311,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
                 charges += uint256(-int256(amount))
                     .fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastUtilPaymentsX96, Q96);
             }
-            claims += PerpUtilizationLogic.reserveAccrued(cumls, taker, amount);
+            claims += logic.reserveAccrued(cumls, taker, amount);
         }
         uint256 floorAllowance = 2
             * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length)
@@ -446,6 +445,14 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return int256(Q192 / effectiveLower - Q192 / sqrtUpper);
     }
 
+    struct PoolWalk {
+        int128 liquidity; // active liquidity between the previous initialized tick and the next one
+        int24 prevTick;
+        bool started;
+        uint256 longCloseX64;
+        uint256 shortCloseX64;
+    }
+
     /// @dev Walks the pool's initialized ticks, folding liquidityNet into the active liquidity of each
     /// interval. Returns false in netsToZero if liquidityNet does not sum to zero across all of them.
     function _traversePool(
@@ -458,27 +465,28 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     {
         int16 minWord = int16((MIN_TICK / TICK_SPACING) >> 8);
         int16 maxWord = int16((MAX_TICK / TICK_SPACING) >> 8);
-        int128 liquidity; // active liquidity between the previous initialized tick and the next one
-        int24 prevTick;
-        bool started;
+        PoolWalk memory walk;
         for (int16 word = minWord; word <= maxWord; word++) {
             uint256 bitmap = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, word);
             if (bitmap == 0) continue;
             for (uint256 bit = 0; bit < 256; bit++) {
                 if (bitmap & (1 << bit) == 0) continue;
-                int24 tick = (int24(word) * 256 + int24(int256(bit))) * TICK_SPACING;
-                if (started && liquidity > 0) {
-                    (uint256 l, uint256 sh) = _intervalCloseX64(prevTick, tick, uint128(liquidity), sqrtPrice);
-                    longCloseX64 += l;
-                    shortCloseX64 += sh;
-                }
-                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-                liquidity += liquidityNet;
-                prevTick = tick;
-                started = true;
+                _visitTick(poolId, sqrtPrice, (int24(word) * 256 + int24(int256(bit))) * TICK_SPACING, walk);
             }
         }
-        netsToZero = liquidity == 0;
+        return (walk.longCloseX64, walk.shortCloseX64, walk.liquidity == 0);
+    }
+
+    function _visitTick(PoolId poolId, uint160 sqrtPrice, int24 tick, PoolWalk memory walk) private view {
+        if (walk.started && walk.liquidity > 0) {
+            (uint256 l, uint256 sh) = _intervalCloseX64(walk.prevTick, tick, uint128(walk.liquidity), sqrtPrice);
+            walk.longCloseX64 += l;
+            walk.shortCloseX64 += sh;
+        }
+        (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
+        walk.liquidity += liquidityNet;
+        walk.prevTick = tick;
+        walk.started = true;
     }
 
     /// @dev Crosswise split of one tick interval's amount0 at the current price (see the per-maker reference).
@@ -670,40 +678,45 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         (, uint160 sqrtPrice,,) = perp.poolState();
         uint256[] memory active = store.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            PositionPreview memory pv;
-            try perp.previewPosition(active[i]) returns (PositionPreview memory preview) {
-                pv = preview;
-            } catch {
-                continue;
-            }
-            Maker memory maker = perp.makerDetails(active[i]);
-            uint256 perps;
-            uint256 usd;
-            if (maker.liquidity != 0) {
-                (perps, usd) = LiqAmts.getAmountsForLiquidity(
-                    sqrtPrice,
-                    TickMath.getSqrtPriceAtTick(maker.tickLower),
-                    TickMath.getSqrtPriceAtTick(maker.tickUpper),
-                    maker.liquidity
-                );
-            }
-            Position memory pos = perp.positions(active[i]);
-            int256 a0 = pos.delta.amount0();
-            int256 a1 = pos.delta.amount1();
-
-            // Balance sheet at the mark, each leg priced once: the range inventory and any positive residual leg
-            // are assets, negative residual legs are debts.
-            uint256 perpLeg = a0.abs().fullMulDiv(pv.markPrice, Q96);
-            uint256 usdLeg = a1.abs();
-            uint256 assets = perps.fullMulDiv(pv.markPrice, Q96) + usd + (a0 > 0 ? perpLeg : 0) + (a1 > 0 ? usdLeg : 0);
-            uint256 liabilities = (a0 < 0 ? perpLeg : 0) + (a1 < 0 ? usdLeg : 0);
-            uint256 netExposure = (a0 + int256(perps)).abs().fullMulDiv(pv.markPrice, Q96);
-
-            if (pv.value > assets.max(liabilities)) return false;
-            if (pv.value + 1 < netExposure) return false;
-            if (a0 < 0 && pv.value + 1 < perpLeg) return false;
+            if (!_valueWithinBalanceSheet(active[i], sqrtPrice)) return false;
         }
         return true;
+    }
+
+    function _valueWithinBalanceSheet(uint256 posId, uint160 sqrtPrice) private view returns (bool) {
+        PositionPreview memory pv;
+        try perp.previewPosition(posId) returns (PositionPreview memory preview) {
+            pv = preview;
+        } catch {
+            return true;
+        }
+        (uint256 perps, uint256 usd) = _rangeInventory(perp.makerDetails(posId), sqrtPrice);
+        Position memory pos = perp.positions(posId);
+        int256 a0 = pos.delta.amount0();
+        int256 a1 = pos.delta.amount1();
+
+        // Balance sheet at the mark, each leg priced once: the range inventory and any positive residual leg
+        // are assets, negative residual legs are debts.
+        uint256 perpLeg = a0.abs().fullMulDiv(pv.markPrice, Q96);
+        uint256 usdLeg = a1.abs();
+        uint256 assets = perps.fullMulDiv(pv.markPrice, Q96) + usd + (a0 > 0 ? perpLeg : 0) + (a1 > 0 ? usdLeg : 0);
+        uint256 liabilities = (a0 < 0 ? perpLeg : 0) + (a1 < 0 ? usdLeg : 0);
+        uint256 netExposure = (a0 + int256(perps)).abs().fullMulDiv(pv.markPrice, Q96);
+
+        if (pv.value > assets.max(liabilities)) return false;
+        if (pv.value + 1 < netExposure) return false;
+        if (a0 < 0 && pv.value + 1 < perpLeg) return false;
+        return true;
+    }
+
+    function _rangeInventory(Maker memory maker, uint160 sqrtPrice) private pure returns (uint256 perps, uint256 usd) {
+        if (maker.liquidity == 0) return (0, 0);
+        return LiqAmts.getAmountsForLiquidity(
+            sqrtPrice,
+            TickMath.getSqrtPriceAtTick(maker.tickLower),
+            TickMath.getSqrtPriceAtTick(maker.tickUpper),
+            maker.liquidity
+        );
     }
 
     /// @dev Return true if a and b are within rounding tolerance from each other.

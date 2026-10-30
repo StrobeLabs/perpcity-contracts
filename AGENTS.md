@@ -28,16 +28,14 @@ changes or the user explicitly asks.
   `createPerp` for additional markets so user approvals are set. Invariants use their own setup and `hevm`. When
   replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports and dependency APIs before
   reusing helpers.
-- In the `default` and `deep` profiles, regular tests compile without `via_ir`; `src/`, scripts and `test/mocks/` retain
-  IR artifacts. `test/unit/script/` also uses IR and deploys its own stack instead of inheriting `Base`. Compilation
-  restrictions also constrain importers, so IR code in these profiles must not import `Base` or `test/utils/`.
-- Tests without `via_ir` must not import `Perp`, `PerpFactory`, the linked `Perp*Logic` libraries, `PerpMock` or
-  `PerpV2`: deploy them with `deployCode` and use their interfaces. `Base` types the protocol contracts by their
-  interfaces; its markets run `PerpMock`, typed `IPerpMock`. Library suites inherit `Base`, seed `perp` through the
-  mock's setters and call its library mirrors. Add a mirror rather than an import.
-- Build and run `test/invariant/` only under the `echidna` profile and `benchmark/` only under `benchmark`; regular
-  builds and tests exclude both. These profiles clear the compilation restrictions, so their suites and imported helpers
-  compile with IR. Benchmarks reuse `Base` with production `Perp`.
+- In the `default` and `deep` profiles, tests and the invariant harness compile without `via_ir`; `src/`, scripts,
+  `test/mocks/` and `test/unit/script/` keep IR and must not import `Base` or `test/utils/`.
+- Tests without `via_ir` must not import `Perp`, `PerpFactory`, `PerpMock`, `PerpV2` or the linked `Perp*Logic`
+  libraries: deploy them from artifacts and use their interfaces. `Base` markets run `PerpMock`; library suites seed it
+  through its setters and call its mirrors, and the invariant harness calls them on a standalone `PerpMock`. Add a
+  mirror rather than an import.
+- The `echidna` profile builds the campaign and `test/mocks/` with IR and links the libraries at the `echidna.yaml`
+  addresses. Build `benchmark/` only under `benchmark`, which runs production `Perp`.
 - Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit tests own
   function guards, arithmetic and storage behavior, even with a market fixture. Integration tests exercise real product
   contracts together; do not mock product modules or repeat unit-owned internal logic. Document external oracle and
@@ -57,6 +55,6 @@ changes or the user explicitly asks.
 - Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
 - Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
   preserve revision stamps and follow the benchmark-specific formatting workflow.
-- Dependencies are pinned git submodules. Verify APIs against the checked-out revision; consult the invariant README for
-  the required Echidna runtime.
+- Dependencies are pinned git submodules. Verify APIs against the checked-out revision; `ECHIDNA_PIN` in the `justfile`
+  pins the required Echidna runtime.
 - Preserve deployment order, deterministic address predictions, and their assertions when changing scripts.
