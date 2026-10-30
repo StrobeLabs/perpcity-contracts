@@ -60,6 +60,7 @@ testMaxGas: 12500000
 workers: 4
 disableSlither: false
 
+# Library addresses must match the echidna profile's `libraries` in foundry.toml.
 cryticArgs:
   - "--compile-force-framework"
   - "foundry"

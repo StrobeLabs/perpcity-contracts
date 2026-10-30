@@ -5,9 +5,8 @@ import { IFees } from "src/interfaces/modules/IFees.sol";
 import { E6, TICK_SPACING } from "src/libraries/Constants.sol";
 import { Modules } from "src/libraries/Structs.sol";
 import { Fees } from "src/modules/Fees.sol";
-import { Perp } from "src/Perp.sol";
-
-import { Base } from "../Base.sol";
+import { Base } from "./../Base.sol";
+import { IPerpMock } from "./../mocks/IPerpMock.sol";
 
 /// @dev Shared market setup and position helpers for liquidity-dependent swap fees.
 abstract contract DynamicSwapFeesTestBase is Base {
@@ -45,7 +44,7 @@ abstract contract DynamicSwapFeesTestBase is Base {
     }
 
     /// @dev A perp with the default modules except `_fees`, at the current index and protocol fee.
-    function _createPerp(IFees _fees) internal returns (Perp) {
+    function _createPerp(IFees _fees) internal returns (IPerpMock) {
         Modules memory m = modules;
         m.fees = _fees;
         return createPerp(m);

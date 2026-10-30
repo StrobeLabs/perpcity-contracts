@@ -9,7 +9,6 @@ import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { Q96, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
-import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     BalanceDelta,
     FeeFund,
@@ -20,11 +19,10 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
-
-import { Base } from "../../Base.sol";
-import { SettableMarginRatios } from "../../mocks/MarginRatios.sol";
-import { SettableBand } from "../../mocks/PriceImpact.sol";
+import { Base } from "./../../Base.sol";
+import { IPerpMock } from "./../../mocks/IPerpMock.sol";
+import { SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { SettableBand } from "./../../mocks/PriceImpact.sol";
 
 /// @dev V4 rounds a short's sale in the pool's favour, so the book above fills less than the ledger credited. A full
 /// liquidation must still close the short without new liquidity, writing off only depth the ledger alone held.
@@ -259,19 +257,19 @@ contract LiquidationShortfallTest is Base {
     }
 
     /// @dev A maker1 range below the price and the taker2 short that sells into it.
-    function _openBook(Perp _perp) internal returns (uint256 shortId) {
+    function _openBook(IPerp _perp) internal returns (uint256 shortId) {
         openMaker(_perp, makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
         shortId = openTaker(_perp, takerParams(users.taker2, TAKER_2_MARGIN, SHORT_SIZE));
     }
 
     /// @dev Index +50% for a week: the short's settled margin and equity go negative.
-    function _drain(Perp _perp) internal {
+    function _drain(IPerp _perp) internal {
         moveIndexAndSettle(_perp, INITIAL_INDEX * 3 / 2, 1 weeks);
     }
 
     /// @dev Fully liquidates a short, asserting every event, ledger and balance. A dry run reads the swap result from
     /// its `TakerClosed` event; returns that swap result and the bad debt the liquidation accounted.
-    function _liquidateFull(Perp _perp, uint256 posId) internal returns (SwapResult memory, uint256) {
+    function _liquidateFull(IPerpMock _perp, uint256 posId) internal returns (SwapResult memory, uint256) {
         WriteOffExpected memory e;
         e.preview = _perp.previewPosition(posId);
         e.position = _perp.positions(posId);
@@ -290,7 +288,7 @@ contract LiquidationShortfallTest is Base {
         vm.revertToState(snapshot);
         // Multi-segment fills expose their exact settled delta and replayed fees only in the swap result event.
         e.position.delta = e.position.delta + e.swap.delta;
-        (, int256 pnl) = PerpLogic.valPnl(e.position.delta, e.preview.markPrice);
+        (, int256 pnl) = perp.valPnl(e.position.delta, e.preview.markPrice);
         e.equity = e.preview.settledMargin - e.swap.totalFeeAmt + pnl;
         e.reward = e.equity <= 0 ? 0 : e.preview.nominalLiqFee;
         if (e.reward != 0) assertGt(e.equity, int256(e.reward + 1000), "solvent fixture clears the dust reserve");

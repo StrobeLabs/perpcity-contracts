@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { IPerp } from "src/interfaces/IPerp.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { MAX_PROTOCOL_FEE, MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import {
@@ -16,14 +16,11 @@ import {
     SwapResult
 } from "src/libraries/Structs.sol";
 import { Pricing } from "src/modules/Pricing.sol";
-import { Perp } from "src/Perp.sol";
-
-import { Base } from "../../Base.sol";
-import { ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon } from "../../mocks/Beacon.sol";
-import { FlatFees } from "../../mocks/Fees.sol";
-import { SettableFunding } from "../../mocks/Funding.sol";
-import { PerpMock } from "../../mocks/PerpMock.sol";
-import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
+import { Base } from "./../../Base.sol";
+import { ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon } from "./../../mocks/Beacon.sol";
+import { FlatFees } from "./../../mocks/Fees.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
 
 contract AdminTest is Base {
     using SafeTransferLib for address;
@@ -40,7 +37,7 @@ contract AdminTest is Base {
     // Reverts
 
     function test_setBeacon_Reverts_NotGovernor() public {
-        expectRevert_NotGovernor(abi.encodeCall(Perp.setBeacon, (IBeacon(makeAddr("newBeacon")))));
+        expectRevert_NotGovernor(abi.encodeCall(IPerp.setBeacon, (IBeacon(makeAddr("newBeacon")))));
     }
 
     /// @dev Abdication is permanent and survives the governor itself: no schedule, no delay, no override.
@@ -74,7 +71,7 @@ contract AdminTest is Base {
     }
 
     function test_setEmaWindow_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.setEmaWindow, (NEW_EMA_WINDOW)));
+        expectRevert_NotOwner(abi.encodeCall(IPerp.setEmaWindow, (NEW_EMA_WINDOW)));
     }
 
     function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
@@ -84,7 +81,7 @@ contract AdminTest is Base {
     }
 
     function test_setLatency_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.setLatency, (NEW_LATENCY)));
+        expectRevert_NotOwner(abi.encodeCall(IPerp.setLatency, (NEW_LATENCY)));
     }
 
     function test_setGovernor_Reverts_ZeroAddress() public {
@@ -156,7 +153,6 @@ contract AdminTest is Base {
     }
 
     function test_syncProtocolFee_ProspectiveCacheIsMarketLocalAndPreservesAccrual() public {
-        upgradeToPerpMock(perp);
         openMaker1();
         openTaker1();
         assertGt(perp.feeFund().protocolFees, 0, "historical protocol claim exists");
@@ -165,7 +161,7 @@ contract AdminTest is Base {
         assertEq(perp.protocolFee(), PROTOCOL_FEE, "manager update cannot reprice an existing cache");
         _assertCachedProtocolFeeExecution(perp, PROTOCOL_FEE);
 
-        Perp fresh = createPerp(modules);
+        IPerp fresh = createPerp(modules);
         openMaker(fresh, maker1Params());
         assertEq(
             address(fresh.protocolFeeManager()), address(protocolFeeManager), "market uses the factory's fee manager"
@@ -330,7 +326,7 @@ contract AdminTest is Base {
 
     // Helpers
 
-    function _assertCachedProtocolFeeExecution(Perp market, uint24 rate) internal {
+    function _assertCachedProtocolFeeExecution(IPerp market, uint24 rate) internal {
         int256 amount = TAKER_1_PERP_DELTA / 4;
         SwapResult memory expected =
             TakerActionExpected.swap(market, amount, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, rate);
@@ -355,7 +351,7 @@ contract AdminTest is Base {
             abi.encode(
                 perp.cumulatives(),
                 perp.rates(),
-                PerpMock(address(perp)).emas(),
+                perp.emas(),
                 perp.utilizationBand(),
                 perp.capacity(),
                 perp.openInterest(),

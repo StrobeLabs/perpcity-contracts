@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Perp } from "src/Perp.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { Benchmark } from "./Benchmark.sol";
 
 /// @notice Gas benchmarks for maker actions. Writes benchmark/results/maker.md.
@@ -249,7 +249,7 @@ contract MakerBenchmark is Benchmark {
     }
 
     function _liquidateCall(uint256 posId, uint128 liquidity) internal view returns (bytes memory) {
-        return abi.encodeCall(Perp.liquidateMaker, (posId, users.liquidationFeeRecipient, liquidity));
+        return abi.encodeCall(IPerp.liquidateMaker, (posId, users.liquidationFeeRecipient, liquidity));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -279,6 +279,6 @@ contract MakerBenchmark is Benchmark {
     }
 
     function _backstopCall(uint256 posId, address recipient) internal pure returns (bytes memory) {
-        return abi.encodeCall(Perp.backstopMaker, (posId, MAKER_MARGIN, recipient, DEADLINE));
+        return abi.encodeCall(IPerp.backstopMaker, (posId, MAKER_MARGIN, recipient, DEADLINE));
     }
 }

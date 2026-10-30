@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import { TimelockController } from "@openzeppelin/contracts/governance/TimelockController.sol";
 import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import { IVerifier } from "@strobe/beacons/src/interfaces/IVerifier.sol";
 import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -13,7 +14,17 @@ import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { AccountingToken } from "src/AccountingToken.sol";
+import { IAccountingToken } from "src/interfaces/IAccountingToken.sol";
+import { IModuleRegistry } from "src/interfaces/IModuleRegistry.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
+import { IPerpFactory } from "src/interfaces/IPerpFactory.sol";
+import { IProtocolFeeManager } from "src/interfaces/IProtocolFeeManager.sol";
+import { IWithdrawalController } from "src/interfaces/IWithdrawalController.sol";
+import { IFees } from "src/interfaces/modules/IFees.sol";
+import { IFunding } from "src/interfaces/modules/IFunding.sol";
+import { IMarginRatios } from "src/interfaces/modules/IMarginRatios.sol";
+import { IPriceImpact } from "src/interfaces/modules/IPriceImpact.sol";
+import { IPricing } from "src/interfaces/modules/IPricing.sol";
 import { E6, POOL_MANAGER, USDC, WAD } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import {
@@ -31,25 +42,25 @@ import { Funding } from "src/modules/Funding.sol";
 import { MarginRatios } from "src/modules/MarginRatios.sol";
 import { PriceImpact } from "src/modules/PriceImpact.sol";
 import { Pricing } from "src/modules/Pricing.sol";
-import { Perp } from "src/Perp.sol";
-import { PerpFactory } from "src/PerpFactory.sol";
 import { ProtocolFeeManager } from "src/ProtocolFeeManager.sol";
 import { WithdrawalController } from "src/WithdrawalController.sol";
 import { FixedBeacon } from "./mocks/Beacon.sol";
 import { FlatFees } from "./mocks/Fees.sol";
+import { IPerpMock } from "./mocks/IPerpMock.sol";
 import { SettableMarginRatios } from "./mocks/MarginRatios.sol";
-import { PerpMock } from "./mocks/PerpMock.sol";
 import { WidePriceImpact } from "./mocks/PriceImpact.sol";
 import { Assertions } from "./utils/Assertions.sol";
 import { Defaults } from "./utils/Defaults.sol";
-import { ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE } from "./utils/PoolManagerBytecode.sol";
+import { ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE } from "./mocks/PoolManagerBytecode.sol";
 // Compiles the token artifact loaded by deployCodeTo.
 import { TestnetUSDC } from "./utils/TestnetUSDC.sol"; // solhint-disable-line no-unused-import
 import { PosIds } from "./utils/Types.sol";
 import { UtilizationReference } from "./utils/UtilizationReference.sol";
 
 /// @notice Shared fixture for the unit and fuzz tests: deploys the protocol with the default modules, creates the
-/// users with initial USDC balances, and creates the default market.
+/// users with initial USDC balances, and creates the default market. Markets run `PerpMock`, which adds state
+/// getters, setters and library wrappers to `Perp`. The fixture uses `deployCode` to deploy IR-compiled artifacts,
+/// so test suites can compile without `via_ir`.
 abstract contract Base is Defaults, Assertions {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
@@ -67,26 +78,26 @@ abstract contract Base is Defaults, Assertions {
                                    TEST CONTRACTS
     //////////////////////////////////////////////////////////////////////////*/
 
-    AccountingToken internal accountingTokenImpl;
-    ECDSAVerifier internal ecdsaVerifier;
-    ModuleRegistry internal moduleRegistry;
+    IAccountingToken internal accountingTokenImpl;
+    IVerifier internal ecdsaVerifier;
+    IModuleRegistry internal moduleRegistry;
     /// @dev The default market, created with `modules`.
-    Perp internal perp;
-    PerpFactory internal perpFactory;
-    ProtocolFeeManager internal protocolFeeManager;
+    IPerpMock internal perp;
+    IPerpFactory internal perpFactory;
+    IProtocolFeeManager internal protocolFeeManager;
     /// @dev The governor of every market `createPerp` creates.
     TimelockController internal governor;
     /// @dev The default market's withdrawal controller: the factory's clone of `withdrawalControllerImpl`.
-    WithdrawalController internal controller;
+    IWithdrawalController internal controller;
     /// @dev The implementation the factory clones into every market's withdrawal controller.
-    WithdrawalController internal withdrawalControllerImpl;
+    IWithdrawalController internal withdrawalControllerImpl;
 
     // default modules
-    Fees internal fees;
-    Funding internal funding;
-    MarginRatios internal marginRatios;
-    PriceImpact internal priceImpact;
-    Pricing internal pricing;
+    IFees internal fees;
+    IFunding internal funding;
+    IMarginRatios internal marginRatios;
+    IPriceImpact internal priceImpact;
+    IPricing internal pricing;
     Modules internal modules;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -109,12 +120,17 @@ abstract contract Base is Defaults, Assertions {
         proposers[0] = users.owner;
         governor = new TimelockController(TIMELOCK_DELAY, proposers, new address[](1), address(0));
         withdrawalControllerImpl = new WithdrawalController();
-        perpFactory = new PerpFactory(
-            address(accountingTokenImpl),
-            protocolFeeManager,
-            TEST_PERP_GUARD_HOOK,
-            address(withdrawalControllerImpl),
-            address(new Perp())
+        perpFactory = IPerpFactory(
+            deployCode(
+                "PerpFactory.sol",
+                abi.encode(
+                    accountingTokenImpl,
+                    protocolFeeManager,
+                    TEST_PERP_GUARD_HOOK,
+                    withdrawalControllerImpl,
+                    deployPerpImplementation()
+                )
+            )
         );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
@@ -153,9 +169,14 @@ abstract contract Base is Defaults, Assertions {
 
         // create default market
         perp = createPerp(modules);
-        controller = WithdrawalController(perp.withdrawalController());
+        controller = IWithdrawalController(perp.withdrawalController());
 
         labelContracts();
+    }
+
+    /// @dev Returns the implementation the factory uses for each market. Benchmarks override this to use `Perp`.
+    function deployPerpImplementation() internal virtual returns (address) {
+        return deployCode("PerpMock.sol");
     }
 
     /// @dev Names the shared contracts in traces. Markets created later are labeled by `createPerp`.
@@ -185,7 +206,7 @@ abstract contract Base is Defaults, Assertions {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Lets each user spend their USDC on a newly created market.
-    function approveUsers(Perp _perp) internal {
+    function approveUsers(IPerp _perp) internal {
         for (uint256 i; i < allUsers.length; ++i) {
             vm.prank(allUsers[i]);
             USDC.safeApprove(address(_perp), type(uint128).max);
@@ -203,7 +224,7 @@ abstract contract Base is Defaults, Assertions {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Creates a market owned by `users.perpOwner` with the open withdrawal config. See `createPerp` below.
-    function createPerp(Modules memory modules_) internal returns (Perp) {
+    function createPerp(Modules memory modules_) internal returns (IPerpMock) {
         return createPerp(modules_, openWithdrawalConfig());
     }
 
@@ -214,9 +235,9 @@ abstract contract Base is Defaults, Assertions {
         WithdrawalConfig memory withdrawalConfig
     )
         internal
-        returns (Perp newPerp)
+        returns (IPerpMock newPerp)
     {
-        newPerp = Perp(
+        newPerp = IPerpMock(
             perpFactory.createPerp(
                 users.perpOwner,
                 address(governor),
@@ -235,14 +256,14 @@ abstract contract Base is Defaults, Assertions {
     }
 
     /// @dev Creates a market with the default modules except flat fees charging `liqFee` on liquidations.
-    function createPerpWithLiqFee(uint24 liqFee) internal returns (Perp) {
+    function createPerpWithLiqFee(uint24 liqFee) internal returns (IPerpMock) {
         Modules memory m = modules;
         m.fees = new FlatFees(C_FEE, INS_FEE, LP_FEE, 0.01e18, 0.01e18, liqFee);
         return createPerp(m);
     }
 
     /// @dev Creates a market with the default modules except a price-impact band that never binds.
-    function createWidePerp() internal returns (Perp) {
+    function createWidePerp() internal returns (IPerpMock) {
         Modules memory m = modules;
         m.priceImpact = new WidePriceImpact();
         return createPerp(m);
@@ -252,7 +273,7 @@ abstract contract Base is Defaults, Assertions {
     /// the long into bad debt, and the long is fully liquidated. Returns the surviving short and the total swap fee.
     function createHighFeePerpWithBadDebt()
         internal
-        returns (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee)
+        returns (IPerpMock highFeePerp, uint256 shortPosId, uint24 totalSwapFee)
     {
         totalSwapFee = HIGH_CREATOR_FEE + INS_FEE + LP_FEE + PROTOCOL_FEE;
         Modules memory m = modules;
@@ -308,7 +329,7 @@ abstract contract Base is Defaults, Assertions {
 
     /// @dev Sets the index, then touches `_perp` now, an hour later, and `settleTime` after that, so its mark, EMAs,
     /// and funding follow the move.
-    function moveIndexAndSettle(Perp _perp, uint256 index, uint256 settleTime) internal {
+    function moveIndexAndSettle(IPerp _perp, uint256 index, uint256 settleTime) internal {
         updateBeacon(index);
         _perp.touch();
         skip(1 hours);
@@ -323,14 +344,6 @@ abstract contract Base is Defaults, Assertions {
         assertNotEq(perp.cumulatives().fundingX96, 0, "funding history");
         assertGt(perp.cumulatives().longUtilPaymentsX96, 0, "long utilization history");
         assertGt(perp.cumulatives().shortUtilPaymentsX96, 0, "short utilization history");
-    }
-
-    /// @dev Upgrades `_perp` to `PerpMock`, keeping its storage, so a test can read and seed internal state.
-    function upgradeToPerpMock(Perp _perp) internal returns (PerpMock) {
-        PerpMock implementation = new PerpMock();
-        vm.prank(users.perpOwner);
-        _perp.upgradeToAndCall(address(implementation), "");
-        return PerpMock(address(_perp));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -362,7 +375,7 @@ abstract contract Base is Defaults, Assertions {
     }
 
     /// @dev Opens as the funded holder.
-    function openMaker(Perp _perp, OpenMakerParams memory params) internal returns (uint256 posId) {
+    function openMaker(IPerp _perp, OpenMakerParams memory params) internal returns (uint256 posId) {
         vm.prank(params.holder);
         posId = _perp.openMaker(params);
     }
@@ -372,7 +385,7 @@ abstract contract Base is Defaults, Assertions {
     }
 
     /// @dev Opens as the funded holder.
-    function openTaker(Perp _perp, OpenTakerParams memory params) internal returns (uint256 posId) {
+    function openTaker(IPerp _perp, OpenTakerParams memory params) internal returns (uint256 posId) {
         vm.prank(params.holder);
         posId = _perp.openTaker(params);
     }
@@ -387,11 +400,11 @@ abstract contract Base is Defaults, Assertions {
     }
 
     /// @dev Absolute perp exposure of a taker position.
-    function fullTakerAmount(Perp _perp, uint256 posId) internal view returns (uint128) {
+    function fullTakerAmount(IPerp _perp, uint256 posId) internal view returns (uint128) {
         return int256(_perp.positions(posId).delta.amount0()).abs().toUint128();
     }
 
-    function makerCapacity(Perp _perp, Maker memory maker) internal view returns (Capacity memory) {
+    function makerCapacity(IPerp _perp, Maker memory maker) internal view returns (Capacity memory) {
         (, uint160 price,,) = _perp.poolState();
         (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(maker, price, _perp.utilizationBand());
         return Capacity(uint128(longX64 >> 64), uint128(shortX64 >> 64));
@@ -493,7 +506,7 @@ abstract contract Base is Defaults, Assertions {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Expects the next call not to emit `PositionOwnerUpdated` from `_perp`.
-    function expectNoOwnerUpdate(Perp _perp) internal {
+    function expectNoOwnerUpdate(IPerp _perp) internal {
         vm.expectEmit(false, false, false, false, address(_perp), 0);
         emit IPerp.PositionOwnerUpdated(0, address(0), address(0));
     }
@@ -542,7 +555,7 @@ abstract contract Base is Defaults, Assertions {
     }
 
     /// @dev The same authorization assertion for another market created by a test.
-    function expectRevert_UnauthorizedCaller(Perp _perp, bytes memory callData) internal {
+    function expectRevert_UnauthorizedCaller(IPerp _perp, bytes memory callData) internal {
         _expectRevertFrom(_perp, users.attacker, callData, abi.encodeWithSelector(Errors.UnauthorizedCaller.selector));
     }
 
@@ -552,7 +565,7 @@ abstract contract Base is Defaults, Assertions {
     }
 
     /// @dev Calls `_perp` as `caller` and asserts it reverts with exactly `revertData`.
-    function _expectRevertFrom(Perp _perp, address caller, bytes memory callData, bytes memory revertData) private {
+    function _expectRevertFrom(IPerp _perp, address caller, bytes memory callData, bytes memory revertData) private {
         vm.prank(caller);
         (bool success, bytes memory returnData) = address(_perp).call(callData);
         assertFalse(success, "call succeeded");

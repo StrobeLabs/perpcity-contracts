@@ -10,6 +10,14 @@
   # Keeps the storage layout in artifacts so `forge inspect` and the layout snapshot work off the cache.
   extra_output = ["storageLayout"]
 
+  # Only src, scripts, mocks and the script tests compile with via_ir.
+  additional_compiler_profiles = [{ name = "legacy", via_ir = false, optimizer = false }]
+  compilation_restrictions = [
+    { paths = "test/{Base.sol,fuzz/**,integration/**,invariant/**,utils/**}", via_ir = false },
+    { paths = "test/unit/{accounting-token,fixtures,libraries,module-registry,modules,perp}/**", via_ir = false },
+    { paths = "test/unit/{perp-factory,perp-guard-hook,protocol-fee-manager,withdrawal-controller}/**", via_ir = false },
+  ]
+
   remappings = [
     "solady/=lib/solady/",
     "@uniswap/v4-core/=lib/v4-core/",
@@ -56,11 +64,15 @@
   cache_path = "cache/benchmark"
   isolate = true
   fs_permissions = [{ access = "read-write", path = "./benchmark/results" }]
+  # Keep via_ir for the modules Base deploys.
+  compilation_restrictions = []
 
 # Compilation profile for the echidna_custom campaign (`just invariant`).
 [profile.echidna]
   src = "src"
-  test = "test/invariant"
+  # Build the invariant tests and test/mocks/. The tests load PerpMock through getCode.
+  test = "test"
+  skip = ["test/{Base.sol,fuzz/**,integration/**,unit/**}"]
   solc_version = "0.8.30"
   evm_version = "prague"
   via_ir = true
@@ -69,6 +81,17 @@
   # Lets Echidna associate cloned and linked runtime bytecode with its source map.
   bytecode_hash = "ipfs"
   cbor_metadata = true
+  # Build the campaign and its test helpers with via_ir.
+  compilation_restrictions = []
+  # getCode needs linked bytecode; addresses match echidna.yaml.
+  libraries = [
+    "src/libraries/PerpAmmLogic.sol:PerpAmmLogic:0x0000000000000000000000000000000000001001",
+    "src/libraries/PerpLogic.sol:PerpLogic:0x0000000000000000000000000000000000001002",
+    "src/libraries/PerpPreviewLogic.sol:PerpPreviewLogic:0x0000000000000000000000000000000000001003",
+    "src/libraries/PerpLiquidationLogic.sol:PerpLiquidationLogic:0x0000000000000000000000000000000000001004",
+    "src/libraries/PerpUtilizationLogic.sol:PerpUtilizationLogic:0x0000000000000000000000000000000000001005",
+    "src/libraries/PerpMakerLogic.sol:PerpMakerLogic:0x0000000000000000000000000000000000001006",
+  ]
 
 [rpc_endpoints]
   arbitrum = "${ARBITRUM_RPC_URL}"

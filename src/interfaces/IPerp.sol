@@ -553,6 +553,11 @@ interface IPerp {
                                  MARKET STATE VIEW
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Returns whether a function selector has been permanently disabled for this market.
+    /// @param selector The function selector to check.
+    /// @return Whether `selector` is abdicated.
+    function abdicated(bytes4 selector) external view returns (bool);
+
     /// @notice Returns accounted USDC liabilities: active collateral plus the three fee buckets.
     /// @dev Fresh ingress must fit the TVL cap. Escrowed claims have already exited, and raw USDC transfers are
     /// unaccounted.
@@ -649,6 +654,11 @@ interface IPerp {
     /// @return ammPrice The pool's current AMM price, scaled by 2^96.
     /// @return liquidity The pool's current in-range liquidity.
     function poolState() external view returns (int24 tick, uint160 sqrtPrice, uint256 ammPrice, uint128 liquidity);
+
+    /// @notice Returns the owner of a position.
+    /// @param posId The position to read.
+    /// @return The recorded owner; zero means the position ID is inactive.
+    function positionOwner(uint256 posId) external view returns (address);
 
     /// @notice Returns the stored (unsettled) base state of a position.
     /// @param posId The position to read.

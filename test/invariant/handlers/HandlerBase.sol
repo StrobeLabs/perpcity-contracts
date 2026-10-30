@@ -6,7 +6,6 @@ import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
-import { PerpUtilizationLogic } from "src/libraries/PerpUtilizationLogic.sol";
 import {
     Capacity,
     Cumulatives,
@@ -16,7 +15,6 @@ import {
     PositionPreview,
     UtilizationBand
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol";
 import { UtilizationReference } from "./../../utils/UtilizationReference.sol";
 import { BandCheck, UtilizationInterval } from "./../Types.sol";
@@ -94,8 +92,8 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
     /// @dev Records utilization settled by the requested action; the dedicated touch records maker allocation.
     function _recordUtilizationFlows(Flow memory flow) private {
         bytes4 selector = flow.selector;
-        bool settles = selector == Perp.adjustTaker.selector || selector == Perp.liquidateTaker.selector
-            || selector == Perp.backstopTaker.selector;
+        bool settles = selector == IPerp.adjustTaker.selector || selector == IPerp.liquidateTaker.selector
+            || selector == IPerp.backstopTaker.selector;
         if (settles) {
             store.recordTakerUtilization(flow.preview.pendingUtil);
             if (flow.preview.pendingReserveUtil != 0) {
@@ -129,6 +127,14 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
         }
     }
 
+    struct UtilizationRewards {
+        uint256 longFeeX96;
+        uint256 shortFeeX96;
+        uint256 longReward;
+        uint256 shortReward;
+        uint256 perSideFloorAllowance;
+    }
+
     /// @dev Compares committed claim deltas with X64 capacity shares; README documents the rounding bound.
     function _recordUtilizationClaims(
         UtilizationInterval memory interval,
@@ -138,57 +144,68 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
         private
     {
         Cumulatives memory postCumls = perp.cumulatives();
-        uint256 longFeeX96 = postCumls.longUtilPaymentsX96 - preCumls.longUtilPaymentsX96;
-        uint256 shortFeeX96 = postCumls.shortUtilPaymentsX96 - preCumls.shortUtilPaymentsX96;
-        if (longFeeX96 == 0 && shortFeeX96 == 0) return;
+        UtilizationRewards memory rewards;
+        rewards.longFeeX96 = postCumls.longUtilPaymentsX96 - preCumls.longUtilPaymentsX96;
+        rewards.shortFeeX96 = postCumls.shortUtilPaymentsX96 - preCumls.shortUtilPaymentsX96;
+        if (rewards.longFeeX96 == 0 && rewards.shortFeeX96 == 0) return;
 
         store.recordUtilizationAccrual();
-        (uint256 longReward,) = PerpUtilizationLogic.split(longFeeX96, oi.long, cap.long);
-        (uint256 shortReward,) = PerpUtilizationLogic.split(shortFeeX96, oi.short, cap.short);
-        uint256 perSideFloorAllowance = 4 * interval.makerCount + 3;
+        (rewards.longReward,) = logic.split(rewards.longFeeX96, oi.long, cap.long);
+        (rewards.shortReward,) = logic.split(rewards.shortFeeX96, oi.short, cap.short);
+        rewards.perSideFloorAllowance = 4 * interval.makerCount + 3;
 
         for (uint256 i; i < interval.makerCount; i++) {
-            uint256 checkpoint = store.makerUtilClaimCheckpoint(interval.posIds[i]);
-            uint256 actual;
-            try perp.previewPosition(interval.posIds[i]) returns (PositionPreview memory preview) {
-                if (preview.pendingLpFees < checkpoint) {
-                    store.recordUtilizationObservationFailure();
-                    continue;
-                }
-                actual = preview.pendingLpFees - checkpoint;
-            } catch {
-                store.recordUtilizationObservationFailure();
-                continue;
-            }
-            uint256 expected;
-            uint256 floorAllowance;
-            // Separate side floors and the checkpoint fraction can combine into one claim.
-            uint256 upperAllowance;
-
-            if (longReward != 0 && interval.longX64[i] != 0 && interval.totalLongX64 != 0) {
-                expected += longReward.fullMulDiv(interval.longX64[i], interval.totalLongX64);
-                floorAllowance += perSideFloorAllowance;
-                upperAllowance++;
-            }
-            if (shortReward != 0 && interval.shortX64[i] != 0 && interval.totalShortX64 != 0) {
-                expected += shortReward.fullMulDiv(interval.shortX64[i], interval.totalShortX64);
-                floorAllowance += perSideFloorAllowance;
-                upperAllowance++;
-            }
-
-            bool checkLong = interval.longX64[i] == 0 && (shortFeeX96 == 0 || interval.shortX64[i] == 0);
-            bool checkShort = interval.shortX64[i] == 0 && (longFeeX96 == 0 || interval.longX64[i] == 0);
-            bool allocationViolated = !_withinUtilizationBounds(actual, expected, floorAllowance, upperAllowance);
-            store.recordMakerUtilization(
-                actual,
-                floorAllowance,
-                checkLong,
-                checkLong && actual != 0,
-                checkShort,
-                checkShort && actual != 0,
-                allocationViolated
-            );
+            _recordMakerUtilizationClaim(interval, rewards, i);
         }
+    }
+
+    function _recordMakerUtilizationClaim(
+        UtilizationInterval memory interval,
+        UtilizationRewards memory rewards,
+        uint256 i
+    )
+        private
+    {
+        uint256 checkpoint = store.makerUtilClaimCheckpoint(interval.posIds[i]);
+        uint256 actual;
+        try perp.previewPosition(interval.posIds[i]) returns (PositionPreview memory preview) {
+            if (preview.pendingLpFees < checkpoint) {
+                store.recordUtilizationObservationFailure();
+                return;
+            }
+            actual = preview.pendingLpFees - checkpoint;
+        } catch {
+            store.recordUtilizationObservationFailure();
+            return;
+        }
+        uint256 expected;
+        uint256 floorAllowance;
+        // Separate side floors and the checkpoint fraction can combine into one claim.
+        uint256 upperAllowance;
+
+        if (rewards.longReward != 0 && interval.longX64[i] != 0 && interval.totalLongX64 != 0) {
+            expected += rewards.longReward.fullMulDiv(interval.longX64[i], interval.totalLongX64);
+            floorAllowance += rewards.perSideFloorAllowance;
+            upperAllowance++;
+        }
+        if (rewards.shortReward != 0 && interval.shortX64[i] != 0 && interval.totalShortX64 != 0) {
+            expected += rewards.shortReward.fullMulDiv(interval.shortX64[i], interval.totalShortX64);
+            floorAllowance += rewards.perSideFloorAllowance;
+            upperAllowance++;
+        }
+
+        bool checkLong = interval.longX64[i] == 0 && (rewards.shortFeeX96 == 0 || interval.shortX64[i] == 0);
+        bool checkShort = interval.shortX64[i] == 0 && (rewards.longFeeX96 == 0 || interval.longX64[i] == 0);
+        bool allocationViolated = !_withinUtilizationBounds(actual, expected, floorAllowance, upperAllowance);
+        store.recordMakerUtilization(
+            actual,
+            floorAllowance,
+            checkLong,
+            checkLong && actual != 0,
+            checkShort,
+            checkShort && actual != 0,
+            allocationViolated
+        );
     }
 
     /// @dev Absorbs same-call swap fees and settlement into the next interval's baseline.

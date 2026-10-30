@@ -112,7 +112,7 @@ contract WithdrawalFlowsTest is Base {
         uint256 perpBefore = USDC.balanceOf(address(perp));
         uint128 marginBefore = perp.solvencyState().totalMargin;
         uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
-        WithdrawalController a = controller;
+        IWithdrawalController a = controller;
         _disableInstant();
         _withdrawTakerMargin(WITHDRAWAL);
         vm.startPrank(users.perpOwner);
@@ -127,7 +127,7 @@ contract WithdrawalFlowsTest is Base {
         config.capacity = WITHDRAWAL / 2;
         config.refillPerSecond = 1;
         config.challengeWindow = a.challengeWindow() * 2;
-        WithdrawalController b = new WithdrawalController();
+        IWithdrawalController b = new WithdrawalController();
         vm.label(address(b), "controllerB");
         b.initialize(address(perp), config);
         _setController(address(b));
@@ -153,7 +153,7 @@ contract WithdrawalFlowsTest is Base {
         config.capacity = 0;
         config.refillPerSecond = 0;
         config.challengeWindow *= 2;
-        WithdrawalController c = new WithdrawalController();
+        IWithdrawalController c = new WithdrawalController();
         vm.label(address(c), "controllerC");
         c.initialize(address(perp), config);
         _setController(address(c));
@@ -298,7 +298,7 @@ contract WithdrawalFlowsTest is Base {
     }
 
     function _assertEscrow(
-        WithdrawalController escrow,
+        IWithdrawalController escrow,
         uint256 reserved,
         ClaimStatus status,
         bool expectedPaused
@@ -317,7 +317,7 @@ contract WithdrawalFlowsTest is Base {
         assertEq(paused, expectedPaused);
     }
 
-    function _releaseClaim(WithdrawalController escrow) internal {
+    function _releaseClaim(IWithdrawalController escrow) internal {
         uint256 wallet = USDC.balanceOf(users.taker1);
         uint128 amount = _claim(escrow).currentAmount;
         vm.expectEmit(address(escrow));
@@ -328,26 +328,19 @@ contract WithdrawalFlowsTest is Base {
         assertEq(USDC.balanceOf(users.taker1), wallet + amount);
     }
 
-    function _claim(WithdrawalController escrow) internal view returns (Claim memory claim) {
+    function _claim(IWithdrawalController escrow) internal view returns (Claim memory claim) {
         (claim.originalAmount, claim.currentAmount, claim.recipient, claim.createdAt, claim.status, claim.paused) =
             escrow.claims(1);
     }
 
-    function _controllerState(WithdrawalController escrow) internal view returns (bytes32) {
+    function _controllerState(IWithdrawalController escrow) internal view returns (bytes32) {
         (uint128 capacity, uint128 available, uint128 refill, uint48 updatedAt) = escrow.rateLimit();
+        bytes memory config = abi.encode(
+            escrow.perp(), escrow.challengeWindow(), escrow.releasesPaused(), capacity, available, refill, updatedAt
+        );
         return keccak256(
             abi.encode(
-                escrow.perp(),
-                escrow.challengeWindow(),
-                escrow.releasesPaused(),
-                capacity,
-                available,
-                refill,
-                updatedAt,
-                escrow.nextClaimId(),
-                escrow.totalReserved(),
-                _claim(escrow),
-                USDC.balanceOf(address(escrow))
+                config, escrow.nextClaimId(), escrow.totalReserved(), _claim(escrow), USDC.balanceOf(address(escrow))
             )
         );
     }

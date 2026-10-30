@@ -19,15 +19,9 @@ import {
 } from "src/libraries/Structs.sol";
 
 import { Base } from "../../Base.sol";
-import { PerpMock } from "../../mocks/PerpMock.sol";
 
 contract OpenMakerTest is Base {
     using SafeTransferLib for address;
-
-    function setUp() public override {
-        super.setUp();
-        upgradeToPerpMock(perp);
-    }
 
     // Reverts
 
@@ -202,7 +196,7 @@ contract OpenMakerTest is Base {
             makerLiquidity: params.liquidity
         });
         assertEq(fundingState, expectedFundingState);
-        PhysicalCapacity memory raw = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory raw = perp.rawPhysicalCapacity();
         assertEq(raw, expectedPhysical);
         assertEq(perp.positionOwner(posId), users.maker1);
         assertEq(USDC.balanceOf(users.maker2), payerBefore - MAKER_1_MARGIN);
@@ -226,7 +220,7 @@ contract OpenMakerTest is Base {
         (int24 tick, uint160 sqrtPrice,,) = perp.poolState();
         OpenMakerParams memory params = maker1Params();
         (MakerFunding memory checkpoint, uint256 lpCheckpoint) =
-            PerpMock(address(perp)).makerCheckpoints(params.tickLower, params.tickUpper, tick);
+            perp.makerCheckpoints(params.tickLower, params.tickUpper, tick);
         assertGt(lpCheckpoint, 0, "range has previously earned LP fees");
         uint256 expectedId = perp.nextPosId();
         vm.expectEmit(address(perp));

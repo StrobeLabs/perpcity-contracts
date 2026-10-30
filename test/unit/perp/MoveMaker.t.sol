@@ -9,6 +9,7 @@ import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
+import { IWithdrawalController } from "src/interfaces/IWithdrawalController.sol";
 import {
     INT_Q96,
     MAX_TICK,
@@ -20,7 +21,6 @@ import {
     USDC
 } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
-import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     BalanceDelta,
     Capacity,
@@ -41,11 +41,9 @@ import {
     Taker,
     TickInfo
 } from "src/libraries/Structs.sol";
-import { WithdrawalController } from "src/WithdrawalController.sol";
 import { Base } from "./../../Base.sol";
 import { SettableFunding } from "./../../mocks/Funding.sol";
 import { FlatMarginRatios } from "./../../mocks/MarginRatios.sol";
-import { PerpMock } from "./../../mocks/PerpMock.sol";
 import { WidePriceImpact } from "./../../mocks/PriceImpact.sol";
 
 /// @dev Regression coverage for moveMaker constraints: owner-only, no mid-move conversion, no checkpoint-jump
@@ -86,8 +84,7 @@ contract MoveMakerTest is Base {
         // Loose init so a same-liquidity tick shift is not rejected for admission alone.
         m.marginRatios = _looseMarginRatios();
         perp = createPerp(m);
-        controller = WithdrawalController(perp.withdrawalController());
-        upgradeToPerpMock(perp);
+        controller = IWithdrawalController(perp.withdrawalController());
 
         openMaker1();
     }
@@ -175,7 +172,7 @@ contract MoveMakerTest is Base {
         p.tickUpper = m.tickUpper + TICK_SPACING;
         uint160 lower = TickMath.getSqrtPriceAtTick(p.tickLower);
         uint160 upper = TickMath.getSqrtPriceAtTick(p.tickUpper);
-        (uint256 fullShortX64,) = PerpLogic.calcCapacityX64(sqrtPrice, lower, upper, p.liquidity);
+        (uint256 fullShortX64,) = perp.calcCapacityX64(sqrtPrice, lower, upper, p.liquidity);
         uint128 shortOi = perp.openInterest().short;
         p.liquidity = uint128(uint256(p.liquidity) * (uint256(shortOi) << 64) / fullShortX64);
 
@@ -321,7 +318,6 @@ contract MoveMakerTest is Base {
         m.funding = fixedFunding;
         m.marginRatios = _looseMarginRatios();
         perp = createPerp(m);
-        upgradeToPerpMock(perp);
         uint256 seed = openMaker(flatMakerParams());
         skip(1 hours);
         perp.touch();
@@ -330,7 +326,7 @@ contract MoveMakerTest is Base {
         perp.adjustMaker(adjustMakerParams(seed, 0, -int128(FLAT_LIQUIDITY)));
         Cumulatives memory cumls = perp.cumulatives();
         assertNotEq(cumls.fundingX96, 0);
-        assertNotEq(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_LOWER).cumlFundingOppX96, 0);
+        assertNotEq(perp.tickInfo(MAKER_1_TICK_LOWER).cumlFundingOppX96, 0);
         MoveMakerParams memory params = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         MoveExpected memory e;
         e.nextId = perp.nextPosId();
@@ -383,12 +379,12 @@ contract MoveMakerTest is Base {
         vm.prank(users.maker1);
         perp.moveMaker(params);
         TickInfo memory empty;
-        assertEq(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_LOWER), empty);
-        assertEq(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_UPPER), empty);
+        assertEq(perp.tickInfo(MAKER_1_TICK_LOWER), empty);
+        assertEq(perp.tickInfo(MAKER_1_TICK_UPPER), empty);
         assertEq(perp.positions(posIds.maker1), e.position);
         assertEq(perp.makerDetails(posIds.maker1), e.maker);
         assertEq(perp.fundingState(), e.funding);
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), e.physical);
+        assertEq(perp.rawPhysicalCapacity(), e.physical);
         assertEq(perp.capacity(), e.capacity);
         assertEq(perp.solvencyState(), e.solvency);
         assertEq(USDC.balanceOf(users.maker1), e.wallet);
@@ -422,7 +418,7 @@ contract MoveMakerTest is Base {
         {
             (int24 tick, uint160 sqrtPrice,,) = perp.poolState();
             (MakerFunding memory newCheckpoint, uint256 newLpCheckpoint) =
-                PerpMock(address(perp)).makerCheckpoints(NEW_TICK_LOWER, NEW_TICK_UPPER, tick);
+                perp.makerCheckpoints(NEW_TICK_LOWER, NEW_TICK_UPPER, tick);
             assertGt(newLpCheckpoint, 0, "destination range has accrued history");
             assertTrue(newLpCheckpoint != old.lastLpFeeGrowthInsideX128, "range checkpoints must be distinguishable");
             assertTrue(
@@ -546,7 +542,7 @@ contract MoveMakerTest is Base {
 
     function test_moveMaker_ClampsRemovalAtZero() public {
         openMaker2();
-        PerpMock(address(perp)).setRawPhysicalCapacity(PhysicalCapacity(1, 1));
+        perp.setRawPhysicalCapacity(PhysicalCapacity(1, 1));
         _assertNetCapacityMove(true);
     }
 
@@ -561,7 +557,7 @@ contract MoveMakerTest is Base {
     }
 
     function test_moveMaker_BelowFloorWithoutWithdrawal() public {
-        PerpMock(address(perp)).setPositionMargin(posIds.maker1, MIN_OPENING_MARGIN - 1);
+        perp.setPositionMargin(posIds.maker1, MIN_OPENING_MARGIN - 1);
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY / 100);
         vm.prank(users.maker1);
         perp.moveMaker(p);
@@ -603,13 +599,15 @@ contract MoveMakerTest is Base {
     // on the close/reopen branch so the comparison includes every raw balance and checkpoint.
     function _economicState(uint256 posId, int256 realizedQuote) internal view returns (bytes32) {
         Position memory pos = perp.positions(posId);
-        SolvencyState memory solvency = perp.solvencyState();
         pos.margin = uint256(int256(uint256(pos.margin)) - realizedQuote).toUint128();
         pos.delta = toBalanceDelta(pos.delta.amount0(), int128(int256(pos.delta.amount1()) + realizedQuote));
-        PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
-        // A local copy keeps the encode below within the via-IR stack limit.
-        WithdrawalController c = controller;
-        (int24 tick, uint160 sqrtPrice, uint256 price, uint128 liquidity) = perp.poolState();
+        // Hash fields in groups because encoding every field together exceeds the stack limit without via_ir.
+        return keccak256(
+            abi.encode(_positionStateHash(posId, pos), _accountingStateHash(), _poolStateHash(), _custodyStateHash())
+        );
+    }
+
+    function _positionStateHash(uint256 posId, Position memory pos) internal view returns (bytes32) {
         return keccak256(
             abi.encode(
                 pos,
@@ -617,17 +615,33 @@ contract MoveMakerTest is Base {
                 perp.makerDetails(posId),
                 perp.fundingState(),
                 perp.capacity(),
-                physical,
-                solvency,
+                perp.rawPhysicalCapacity()
+            )
+        );
+    }
+
+    function _accountingStateHash() internal view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                perp.solvencyState(),
                 perp.feeFund(),
                 perp.openInterest(),
                 perp.cumulatives(),
                 perp.rates(),
-                perp.utilizationBand(),
-                tick,
-                sqrtPrice,
-                price,
-                liquidity,
+                perp.utilizationBand()
+            )
+        );
+    }
+
+    function _poolStateHash() internal view returns (bytes32) {
+        (int24 tick, uint160 sqrtPrice, uint256 price, uint128 liquidity) = perp.poolState();
+        return keccak256(abi.encode(tick, sqrtPrice, price, liquidity));
+    }
+
+    function _custodyStateHash() internal view returns (bytes32) {
+        IWithdrawalController c = controller;
+        return keccak256(
+            abi.encode(
                 c.totalReserved(),
                 c.nextClaimId(),
                 USDC.balanceOf(address(perp)),
@@ -649,7 +663,7 @@ contract MoveMakerTest is Base {
     function _assertNetCapacityMove(bool clamped) internal {
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         (, uint160 sqrtPrice,,) = perp.poolState();
-        PhysicalCapacity memory raw = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory raw = perp.rawPhysicalCapacity();
         PhysicalCapacity memory removal =
             physicalCapacityX64(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice);
         PhysicalCapacity memory addition = physicalCapacityX64(p.tickLower, p.tickUpper, p.liquidity, sqrtPrice);
@@ -663,7 +677,7 @@ contract MoveMakerTest is Base {
         emit IPerp.PhysicalCapacityUpdated(expected);
         vm.prank(users.maker1);
         perp.moveMaker(p);
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
+        assertEq(perp.rawPhysicalCapacity(), expected);
     }
 
     function _assertCloseAndReopenEquivalence(bool accrued, int128 marginDelta) internal {
@@ -703,17 +717,7 @@ contract MoveMakerTest is Base {
         assertEq(perp.positionOwner(oldId), users.maker2, "move retains ownership");
 
         assertTrue(vm.revertToState(snapshot));
-        uint256 walletBefore = USDC.balanceOf(users.maker2);
-        vm.startPrank(users.maker2);
-        perp.adjustMaker(adjustMakerParams(oldId, move.marginDelta, -int128(old.liquidity)));
-        assertEq(perp.positionOwner(oldId), address(0), "reference must fully close");
-        assertEq(perp.positions(oldId), Position(toBalanceDelta(0, 0), 0, 0));
-        // Reinvest the actual close payout, without minting collateral or deriving the oracle from moveMaker.
-        uint128 payout =
-            uint256(int256(USDC.balanceOf(users.maker2)) - int256(walletBefore) + move.marginDelta).toUint128();
-        uint256 newId =
-            perp.openMaker(makerParams(users.maker2, payout, move.tickLower, move.tickUpper, move.liquidity));
-        vm.stopPrank();
+        (uint256 newId, uint128 payout) = _closeAndReopen(oldId, old, move);
         assertTrue(realizedQuote != 0, "exercise quote rounding reclassification");
         assertEq(_economicState(newId, realizedQuote), movedState, "exact economic state and funding books");
         assertEq(_poolMoveState(old, move, newId), movedPool, "exact pool positions, ticks, and bitmap");
@@ -723,6 +727,27 @@ contract MoveMakerTest is Base {
         assertEq(uint256(movedLimit.available) - reopenedLimit.available, payout, "full close consumes payout capacity");
         reopenedLimit.available = movedLimit.available;
         assertEq(reopenedLimit, movedLimit, "remaining controller state");
+    }
+
+    /// @dev Closes `oldId` with `adjustMaker`, then reinvests the close payout in the move's range.
+    /// Returns the replacement ID and the reinvested payout for comparison with `moveMaker`.
+    function _closeAndReopen(
+        uint256 oldId,
+        OpenMakerParams memory old,
+        MoveMakerParams memory move
+    )
+        internal
+        returns (uint256 newId, uint128 payout)
+    {
+        uint256 walletBefore = USDC.balanceOf(users.maker2);
+        vm.startPrank(users.maker2);
+        perp.adjustMaker(adjustMakerParams(oldId, move.marginDelta, -int128(old.liquidity)));
+        assertEq(perp.positionOwner(oldId), address(0), "reference must fully close");
+        assertEq(perp.positions(oldId), Position(toBalanceDelta(0, 0), 0, 0));
+        // Reinvest the actual close payout, without minting collateral or deriving the oracle from moveMaker.
+        payout = uint256(int256(USDC.balanceOf(users.maker2)) - int256(walletBefore) + move.marginDelta).toUint128();
+        newId = perp.openMaker(makerParams(users.maker2, payout, move.tickLower, move.tickUpper, move.liquidity));
+        vm.stopPrank();
     }
 
     function _exitRateLimit() internal view returns (ExitRateLimit memory limit) {

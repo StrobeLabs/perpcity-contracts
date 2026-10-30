@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { Ownable } from "solady/src/auth/Ownable.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { IWithdrawalController } from "src/interfaces/IWithdrawalController.sol";
 import { USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { FeeFund, SolvencyState } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
-
-import { Base } from "../../Base.sol";
-import { FeeCollectionController } from "../../mocks/WithdrawalController.sol";
+import { Fees } from "src/modules/Fees.sol";
+import { Base } from "./../../Base.sol";
+import { FeeCollectionController } from "./../../mocks/WithdrawalController.sol";
 
 contract CollectFeesTest is Base {
     using SafeTransferLib for address;
@@ -34,7 +33,7 @@ contract CollectFeesTest is Base {
     // Reverts
 
     function test_collectCreatorFees_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.collectCreatorFees, (users.feeRecipient)));
+        expectRevert_NotOwner(abi.encodeCall(IPerp.collectCreatorFees, (users.feeRecipient)));
     }
 
     function test_collectProtocolFees_Reverts_UnauthorizedCaller() public {
@@ -53,7 +52,7 @@ contract CollectFeesTest is Base {
 
     function test_collectCreatorFees_NewOwnerCollectsHistoricalAccrual() public {
         vm.prank(users.owner);
-        fees.setSwapFees(0, 0);
+        Fees(address(fees)).setSwapFees(0, 0);
         vm.prank(users.perpOwner);
         perp.transferOwnership(users.positionRecipient);
         vm.prank(users.perpOwner);
@@ -79,17 +78,17 @@ contract CollectFeesTest is Base {
 
     function test_collectProtocolFees_CurrentAuthorityAcrossOwnershipEpochs() public {
         vm.prank(users.owner);
-        protocolFeeManager.transferOwnership(users.perpOwner);
+        Ownable(address(protocolFeeManager)).transferOwnership(users.perpOwner);
         _assertProtocolCollectionRejected(users.owner);
         _assertProtocolCollection(users.perpOwner);
 
         openTaker2();
         assertGt(perp.feeFund().protocolFees, 0);
         vm.prank(users.positionRecipient);
-        protocolFeeManager.requestOwnershipHandover();
+        Ownable(address(protocolFeeManager)).requestOwnershipHandover();
         _assertProtocolCollectionRejected(users.positionRecipient);
         vm.prank(users.perpOwner);
-        protocolFeeManager.completeOwnershipHandover(users.positionRecipient);
+        Ownable(address(protocolFeeManager)).completeOwnershipHandover(users.positionRecipient);
         _assertProtocolCollectionRejected(users.perpOwner);
         vm.prank(users.positionRecipient);
         protocolFeeManager.setProtocolFee(0);
@@ -103,7 +102,7 @@ contract CollectFeesTest is Base {
         perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA / 10));
         assertGt(perp.feeFund().protocolFees, 0);
         vm.prank(users.positionRecipient);
-        protocolFeeManager.renounceOwnership();
+        Ownable(address(protocolFeeManager)).renounceOwnership();
         _assertProtocolCollectionRejected(users.owner);
         _assertProtocolCollectionRejected(users.perpOwner);
         _assertProtocolCollectionRejected(users.positionRecipient);
@@ -113,7 +112,7 @@ contract CollectFeesTest is Base {
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
         vm.prank(users.owner);
-        protocolFeeManager.transferOwnership(users.positionRecipient);
+        Ownable(address(protocolFeeManager)).transferOwnership(users.positionRecipient);
         uint256 walletBefore = USDC.balanceOf(users.feeRecipient);
         uint256 custodyBefore = USDC.balanceOf(address(perp));
         uint256 escrowBefore = USDC.balanceOf(address(controller));
@@ -207,7 +206,7 @@ contract CollectFeesTest is Base {
         perp.setWithdrawalController(address(callback));
         if (protocol) {
             vm.prank(users.owner);
-            protocolFeeManager.transferOwnership(address(callback));
+            Ownable(address(protocolFeeManager)).transferOwnership(address(callback));
         } else {
             vm.prank(users.perpOwner);
             perp.transferOwnership(address(callback));

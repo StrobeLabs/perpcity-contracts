@@ -3,9 +3,9 @@ pragma solidity 0.8.30;
 
 import { IdentityBeacon } from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC } from "src/libraries/Constants.sol";
 import { AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { Base } from "test/Base.sol";
 import { TestnetUSDC } from "test/utils/TestnetUSDC.sol";
 
@@ -75,6 +75,11 @@ abstract contract Benchmark is Base {
         perp = createPerp(modules);
         _fund(users.liquidator);
         _fund(users.liquidationFeeRecipient);
+    }
+
+    /// @dev Measures production bytecode: markets run `Perp`, not the `PerpMock` that `Base` deploys by default.
+    function deployPerpImplementation() internal override returns (address) {
+        return deployCode("Perp.sol");
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -352,11 +357,12 @@ abstract contract Benchmark is Base {
         pure
         returns (bytes memory)
     {
-        return abi.encodeCall(Perp.openMaker, (_openMakerParams(holder, MAKER_MARGIN, tickLower, tickUpper, liquidity)));
+        return
+            abi.encodeCall(IPerp.openMaker, (_openMakerParams(holder, MAKER_MARGIN, tickLower, tickUpper, liquidity)));
     }
 
     function _openTakerCall(address holder, int256 perpDelta) internal pure returns (bytes memory) {
-        return abi.encodeCall(Perp.openTaker, (_openTakerParams(holder, TAKER_MARGIN, perpDelta)));
+        return abi.encodeCall(IPerp.openTaker, (_openTakerParams(holder, TAKER_MARGIN, perpDelta)));
     }
 
     function _adjustMakerCall(
@@ -370,7 +376,7 @@ abstract contract Benchmark is Base {
     {
         uint256 amtLimit = liquidityDelta > 0 ? type(uint256).max : 0;
         return abi.encodeCall(
-            Perp.adjustMaker, (AdjustMakerParams(posId, marginDelta, liquidityDelta, amtLimit, amtLimit, DEADLINE))
+            IPerp.adjustMaker, (AdjustMakerParams(posId, marginDelta, liquidityDelta, amtLimit, amtLimit, DEADLINE))
         );
     }
 
@@ -399,7 +405,7 @@ abstract contract Benchmark is Base {
         pure
         returns (bytes memory)
     {
-        return abi.encodeCall(Perp.adjustTaker, (_adjustTakerParams(posId, marginDelta, perpDelta)));
+        return abi.encodeCall(IPerp.adjustTaker, (_adjustTakerParams(posId, marginDelta, perpDelta)));
     }
 
     /*//////////////////////////////////////////////////////////////////////////

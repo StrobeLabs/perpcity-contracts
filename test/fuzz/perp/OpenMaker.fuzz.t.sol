@@ -31,16 +31,13 @@ contract OpenMakerFuzzTest is BaseFuzz {
 
         uint256 expectedId = perp.nextPosId();
         (, uint160 sqrtPrice,,) = perp.poolState();
-        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(tickLower);
-        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(tickUpper);
-        uint160 clamped = sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice > sqrtUpper ? sqrtUpper : sqrtPrice;
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(makerParams(holder, margin, tickLower, tickUpper, liquidity));
         Position memory expectedPosition = Position({
             delta: addLiquidityDelta(tickLower, tickUpper, liquidity, sqrtPrice),
             margin: margin,
             lastCumlFundingX96: 0
         });
-        vm.prank(users.maker1);
-        uint256 posId = perp.openMaker(makerParams(holder, margin, tickLower, tickUpper, liquidity));
 
         assertEq(posId, expectedId);
         assertEq(perp.nextPosId(), expectedId + 1);
@@ -48,7 +45,7 @@ contract OpenMakerFuzzTest is BaseFuzz {
         FundingState memory fs = perp.fundingState();
         FundingState memory expectedFunding = FundingState({
             baseX96: int256(expectedPosition.delta.amount0()) * int256(Q96),
-            inventoryX96: int256(uint256(liquidity)) * (int256(Q192 / clamped) - int256(Q192 / sqrtUpper)),
+            inventoryX96: _inventoryX96(liquidity, tickLower, tickUpper, sqrtPrice),
             makerLiquidity: liquidity
         });
         assertEq(fs, expectedFunding);
@@ -85,5 +82,22 @@ contract OpenMakerFuzzTest is BaseFuzz {
             sqrtPrice, sqrtLower, sqrtUpper, uint256(margin) / 4 / (INITIAL_INDEX / Q96), uint256(margin) / 4
         );
         return uint128(_bound(uint256(liquidity), minLiquidity, maxLiquidity));
+    }
+
+    /// @dev The perp inventory, scaled by 2^96, that `liquidity` over the range holds with the pool at `sqrtPrice`.
+    function _inventoryX96(
+        uint128 liquidity,
+        int24 tickLower,
+        int24 tickUpper,
+        uint160 sqrtPrice
+    )
+        internal
+        pure
+        returns (int256)
+    {
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(tickUpper);
+        uint160 clamped = sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice > sqrtUpper ? sqrtUpper : sqrtPrice;
+        return int256(uint256(liquidity)) * (int256(Q192 / clamped) - int256(Q192 / sqrtUpper));
     }
 }

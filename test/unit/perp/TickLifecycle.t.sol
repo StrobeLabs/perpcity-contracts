@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { POOL_MANAGER, TICK_SPACING } from "src/libraries/Constants.sol";
-import { AdjustMakerParams, Cumulatives, Maker, Modules, OpenMakerParams, TickInfo } from "src/libraries/Structs.sol";
-import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-
-import { Base } from "../../Base.sol";
-import { PerpMock } from "../../mocks/PerpMock.sol";
-import { SettableFunding } from "../../mocks/Funding.sol";
+import { AdjustMakerParams, Cumulatives, Modules, OpenMakerParams, TickInfo, Maker } from "src/libraries/Structs.sol";
+import { Base } from "./../../Base.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
 
 /// @dev openMaker and moveMaker initialize ticks; adjustMaker, moveMaker and liquidateMaker delete them.
 /// This suite owns the shared/unshared endpoint and current-tick boundary matrix.
@@ -112,8 +110,7 @@ contract TickLifecycleTest is Base {
 
     // Helpers
 
-    /// @dev Replaces `perp` with a market whose funding module charges `FUNDING_RATE`, upgraded to `PerpMock`, with
-    /// maker 2 open.
+    /// @dev Replaces `perp` with a market whose funding module charges `FUNDING_RATE`, with maker 2 open.
     function _createFundedPerp() internal {
         SettableFunding fixedFunding = new SettableFunding();
         vm.label(address(fixedFunding), "fixedFunding");
@@ -121,7 +118,6 @@ contract TickLifecycleTest is Base {
         Modules memory m = modules;
         m.funding = fixedFunding;
         perp = createPerp(m);
-        upgradeToPerpMock(perp);
         openMaker2();
     }
 
@@ -198,7 +194,7 @@ contract TickLifecycleTest is Base {
     }
 
     function _tick(int24 tick) internal view returns (TickInfo memory) {
-        return PerpMock(address(perp)).tickInfo(tick);
+        return perp.tickInfo(tick);
     }
 
     function _assertCleared(int24 tick) internal view {

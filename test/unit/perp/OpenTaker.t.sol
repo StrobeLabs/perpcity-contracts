@@ -19,10 +19,8 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 
 import { Base } from "../../Base.sol";
-import { PerpMock } from "../../mocks/PerpMock.sol";
 import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
 
 contract OpenTakerTest is Base {
@@ -39,10 +37,22 @@ contract OpenTakerTest is Base {
         uint256 creatorCredit;
     }
 
+    struct OpenSnapshot {
+        uint256 nextPosId;
+        Cumulatives cumulatives;
+        FundingState funding;
+        SolvencyState solvency;
+        FeeFund fund;
+        uint256 payerBalance;
+        uint256 holderBalance;
+        uint256 perpBalance;
+        int24 tick;
+        uint128 liquidity;
+    }
+
     function setUp() public override {
         super.setUp();
         openMaker1();
-        upgradeToPerpMock(perp);
     }
 
     // Reverts
@@ -181,7 +191,7 @@ contract OpenTakerTest is Base {
     /// @dev Opening margin is credited before the swap so creator/protocol socialization uses
     /// `totalMargin + openingMargin + badDebt` as the claim base.
     function test_openTaker_WithBadDebt_SocializesAgainstOpeningMargin() public {
-        (Perp highFeePerp,,) = createHighFeePerpWithBadDebt();
+        (IPerp highFeePerp,,) = createHighFeePerpWithBadDebt();
         SolvencyState memory before = highFeePerp.solvencyState();
         FeeFund memory fundBefore = highFeePerp.feeFund();
         uint128 margin = 100e6;
@@ -223,104 +233,118 @@ contract OpenTakerTest is Base {
             TakerActionExpected.swap(perp, params.perpDelta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE);
         params.amt1Limit = expected.delta.amount1().abs();
         params.maxTotalFee = uint256(expected.totalFeeAmt);
-        uint256 expectedId = perp.nextPosId();
-        Cumulatives memory cumulativesBefore = perp.cumulatives();
-        FundingState memory fundingBefore = perp.fundingState();
+        OpenSnapshot memory before;
+        before.nextPosId = perp.nextPosId();
+        before.cumulatives = perp.cumulatives();
+        before.funding = perp.fundingState();
         int256 inventoryAfter = TakerActionExpected.inventoryAfter(perp, params.perpDelta);
         OpenInterest memory oi = perp.openInterest();
         if (params.perpDelta > 0) oi.long += uint256(params.perpDelta).toUint128();
         else oi.short += uint256(-params.perpDelta).toUint128();
-        SolvencyState memory solvencyBefore = perp.solvencyState();
-        FeeFund memory fundBefore = perp.feeFund();
-        uint256 payerBefore = USDC.balanceOf(payer);
-        uint256 holderBefore = USDC.balanceOf(params.holder);
-        uint256 perpBefore = USDC.balanceOf(address(perp));
+        before.solvency = perp.solvencyState();
+        before.fund = perp.feeFund();
+        before.payerBalance = USDC.balanceOf(payer);
+        before.holderBalance = USDC.balanceOf(params.holder);
+        before.perpBalance = USDC.balanceOf(address(perp));
 
-        PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
-        uint256 filledX64 = uint256(params.perpDelta > 0 ? params.perpDelta : -params.perpDelta) << 64;
-        if (params.perpDelta > 0) {
-            physical.longCloseX64 += filledX64;
-            physical.shortCloseX64 -= filledX64;
-        } else {
-            physical.longCloseX64 -= filledX64;
-            physical.shortCloseX64 += filledX64;
+        PhysicalCapacity memory physical = perp.rawPhysicalCapacity();
+        {
+            uint256 filledX64 = uint256(params.perpDelta > 0 ? params.perpDelta : -params.perpDelta) << 64;
+            if (params.perpDelta > 0) {
+                physical.longCloseX64 += filledX64;
+                physical.shortCloseX64 -= filledX64;
+            } else {
+                physical.longCloseX64 -= filledX64;
+                physical.shortCloseX64 += filledX64;
+            }
         }
-        (int24 tickBefore,,, uint128 liquidity) = perp.poolState();
+        (before.tick,,, before.liquidity) = perp.poolState();
         int24 tickAfter = TakerActionExpected.tickAfter(perp, params.perpDelta);
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(int128(params.margin), solvencyBefore.totalMargin + params.margin);
+        emit IPerp.MarginTransferred(int128(params.margin), before.solvency.totalMargin + params.margin);
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(physical);
         vm.expectEmit(address(perp));
-        emit IPerp.TicksCrossed(tickBefore, tickAfter, params.perpDelta < 0);
+        emit IPerp.TicksCrossed(before.tick, tickAfter, params.perpDelta < 0);
         vm.expectEmit(address(perp));
         emit IPerp.OpenInterestUpdated(oi);
         vm.expectEmit(address(perp));
         emit IPerp.SwapFeesRemovedFromMargin(
             expected.feeFundFeeAmt,
-            solvencyBefore.totalMargin + params.margin - uint128(expected.feeFundFeeAmt)
+            before.solvency.totalMargin + params.margin - uint128(expected.feeFundFeeAmt)
         );
         vm.expectEmit(address(perp));
-        emit IPerp.TakerOpened(expectedId, params.holder, params.margin, expected, cumulativesBefore.fundingX96);
+        emit IPerp.TakerOpened(before.nextPosId, params.holder, params.margin, expected, before.cumulatives.fundingX96);
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(expectedId, address(0), params.holder);
+        emit IPerp.PositionOwnerUpdated(before.nextPosId, address(0), params.holder);
         vm.prank(payer);
         uint256 posId = perp.openTaker(params);
 
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
+        assertEq(perp.rawPhysicalCapacity(), physical);
         assertEq(
             perp.cumulatives().lpFeeGrowthGlobalX128,
-            cumulativesBefore.lpFeeGrowthGlobalX128 + expected.lpFeeAmt.fullMulDiv(Q128, liquidity)
+            before.cumulatives.lpFeeGrowthGlobalX128 + expected.lpFeeAmt.fullMulDiv(Q128, before.liquidity)
         );
-        assertEq(posId, expectedId);
-        assertEq(perp.nextPosId(), expectedId + 1);
+        assertEq(posId, before.nextPosId);
+        assertEq(perp.nextPosId(), before.nextPosId + 1);
         assertEq(perp.positionOwner(posId), params.holder);
-        Position memory actual = perp.positions(posId);
-        Position memory expectedPosition = Position({
-            delta: expected.delta,
-            margin: (params.margin - uint256(expected.totalFeeAmt)).toUint128(),
-            lastCumlFundingX96: cumulativesBefore.fundingX96
-        });
-        assertEq(actual, expectedPosition);
-        Taker memory taker = perp.takerDetails(posId);
-        Taker memory expectedTaker;
-        if (params.perpDelta > 0) {
-            expectedTaker = Taker({
-                lastUtilPaymentsX96: cumulativesBefore.longUtilPaymentsX96,
-                lastReserveUtilPaymentsX96: cumulativesBefore.longReserveUtilPaymentsX96
+        {
+            Position memory actual = perp.positions(posId);
+            Position memory expectedPosition = Position({
+                delta: expected.delta,
+                margin: (params.margin - uint256(expected.totalFeeAmt)).toUint128(),
+                lastCumlFundingX96: before.cumulatives.fundingX96
             });
-        } else {
-            expectedTaker = Taker({
-                lastUtilPaymentsX96: cumulativesBefore.shortUtilPaymentsX96,
-                lastReserveUtilPaymentsX96: cumulativesBefore.shortReserveUtilPaymentsX96
-            });
+            assertEq(actual, expectedPosition);
         }
-        assertEq(taker, expectedTaker);
+        {
+            Taker memory taker = perp.takerDetails(posId);
+            Taker memory expectedTaker;
+            if (params.perpDelta > 0) {
+                expectedTaker = Taker({
+                    lastUtilPaymentsX96: before.cumulatives.longUtilPaymentsX96,
+                    lastReserveUtilPaymentsX96: before.cumulatives.longReserveUtilPaymentsX96
+                });
+            } else {
+                expectedTaker = Taker({
+                    lastUtilPaymentsX96: before.cumulatives.shortUtilPaymentsX96,
+                    lastReserveUtilPaymentsX96: before.cumulatives.shortReserveUtilPaymentsX96
+                });
+            }
+            assertEq(taker, expectedTaker);
+        }
         assertEq(perp.openInterest(), oi);
-        FundingState memory expectedFunding = FundingState({
-            baseX96: fundingBefore.baseX96 + params.perpDelta * int256(Q96),
-            inventoryX96: inventoryAfter,
-            makerLiquidity: fundingBefore.makerLiquidity
-        });
-        assertEq(perp.fundingState(), expectedFunding);
-        assertEq(USDC.balanceOf(payer), payerBefore - params.margin);
-        if (payer != params.holder) assertEq(USDC.balanceOf(params.holder), holderBefore);
-        assertEq(USDC.balanceOf(address(perp)), perpBefore + params.margin);
-        SolvencyState memory expectedSolvency;
-        expectedSolvency.totalMargin = (solvencyBefore.totalMargin + params.margin - expected.feeFundFeeAmt).toUint128();
-        assertEq(perp.solvencyState(), expectedSolvency);
-        FeeFund memory fundAfter = perp.feeFund();
-        FeeFund memory expectedFees = FeeFund({
-            insurance: (fundBefore.insurance + expected.insuranceFeeAmt).toUint80(),
-            creatorFees: (fundBefore.creatorFees + expected.creatorFeeAmt).toUint80(),
-            protocolFees: (fundBefore.protocolFees + expected.protocolFeeAmt).toUint80()
-        });
-        assertEq(fundAfter, expectedFees);
+        {
+            FundingState memory expectedFunding = FundingState({
+                baseX96: before.funding.baseX96 + params.perpDelta * int256(Q96),
+                inventoryX96: inventoryAfter,
+                makerLiquidity: before.funding.makerLiquidity
+            });
+            assertEq(perp.fundingState(), expectedFunding);
+        }
+        assertEq(USDC.balanceOf(payer), before.payerBalance - params.margin);
+        if (payer != params.holder) assertEq(USDC.balanceOf(params.holder), before.holderBalance);
+        assertEq(USDC.balanceOf(address(perp)), before.perpBalance + params.margin);
+        {
+            SolvencyState memory expectedSolvency;
+            expectedSolvency.totalMargin =
+                (before.solvency.totalMargin + params.margin - expected.feeFundFeeAmt).toUint128();
+            assertEq(perp.solvencyState(), expectedSolvency);
+        }
+        {
+            FeeFund memory fundAfter = perp.feeFund();
+            FeeFund memory expectedFees = FeeFund({
+                insurance: (before.fund.insurance + expected.insuranceFeeAmt).toUint80(),
+                creatorFees: (before.fund.creatorFees + expected.creatorFeeAmt).toUint80(),
+                protocolFees: (before.fund.protocolFees + expected.protocolFeeAmt).toUint80()
+            });
+            assertEq(fundAfter, expectedFees);
+        }
         (,, uint256 priceAfter,) = perp.poolState();
         assertEq(priceAfter, expected.ammPrice);
     }
 
-    function _socializedOpen(Perp _perp, uint128 margin) internal view returns (SocializedOpen memory e) {
+    function _socializedOpen(IPerp _perp, uint128 margin) internal view returns (SocializedOpen memory e) {
         SolvencyState memory before = _perp.solvencyState();
         assertGt(before.badDebt, 0);
         e.swap = TakerActionExpected.swap(

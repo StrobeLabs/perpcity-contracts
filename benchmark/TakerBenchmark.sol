@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { Capacity, OpenInterest } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { Benchmark } from "./Benchmark.sol";
 
 /// @notice Gas benchmarks for taker actions. Writes benchmark/results/taker.md.
@@ -312,7 +312,7 @@ contract TakerBenchmark is Benchmark {
     }
 
     function _liquidateCall(uint256 posId, uint128 perpAmount) internal view returns (bytes memory) {
-        return abi.encodeCall(Perp.liquidateTaker, (posId, users.liquidationFeeRecipient, perpAmount));
+        return abi.encodeCall(IPerp.liquidateTaker, (posId, users.liquidationFeeRecipient, perpAmount));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -344,6 +344,6 @@ contract TakerBenchmark is Benchmark {
     }
 
     function _backstopCall(uint256 posId, address recipient) internal pure returns (bytes memory) {
-        return abi.encodeCall(Perp.backstopTaker, (posId, 10 * TAKER_MARGIN, recipient, DEADLINE));
+        return abi.encodeCall(IPerp.backstopTaker, (posId, 10 * TAKER_MARGIN, recipient, DEADLINE));
     }
 }

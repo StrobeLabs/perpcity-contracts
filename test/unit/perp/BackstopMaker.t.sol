@@ -10,7 +10,6 @@ import { Errors } from "src/libraries/Errors.sol";
 import { Cumulatives, Maker, MakerFunding, Position, PositionPreview } from "src/libraries/Structs.sol";
 import { Base } from "./../../Base.sol";
 import { SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
-import { PerpMock } from "./../../mocks/PerpMock.sol";
 
 contract BackstopMakerTest is Base {
     using SafeCastLib for *;
@@ -40,7 +39,6 @@ contract BackstopMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        upgradeToPerpMock(perp);
         openMaker1();
     }
 
@@ -156,10 +154,10 @@ contract BackstopMakerTest is Base {
             perp.openInterest(),
             perp.capacity(),
             perp.utilizationBand(),
-            PerpMock(address(perp)).rawPhysicalCapacity()
+            perp.rawPhysicalCapacity()
         );
         (before.checkpoint, before.lpCheckpoint) =
-            PerpMock(address(perp)).makerCheckpoints(before.maker.tickLower, before.maker.tickUpper, tick);
+            perp.makerCheckpoints(before.maker.tickLower, before.maker.tickUpper, tick);
         before.payerBalance = USDC.balanceOf(users.backstopper);
         before.perpBalance = USDC.balanceOf(address(perp));
         before.totalMargin = perp.solvencyState().totalMargin;
@@ -208,7 +206,7 @@ contract BackstopMakerTest is Base {
                 perp.openInterest(),
                 perp.capacity(),
                 perp.utilizationBand(),
-                PerpMock(address(perp)).rawPhysicalCapacity()
+                perp.rawPhysicalCapacity()
             ),
             before.marketState,
             "backstop preserves exposure and capacity geometry"

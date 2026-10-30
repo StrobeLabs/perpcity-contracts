@@ -28,10 +28,8 @@ import {
     SolvencyState,
     Taker
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { Base } from "./../../Base.sol";
 import { FlatMarginRatios, SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
-import { PerpMock } from "./../../mocks/PerpMock.sol";
 
 contract AdjustMakerTest is Base {
     using SafeCastLib for *;
@@ -88,7 +86,6 @@ contract AdjustMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        upgradeToPerpMock(perp);
         openMaker1();
         maker1PosBefore = perp.positions(posIds.maker1);
         maker1DetailsBefore = perp.makerDetails(posIds.maker1);
@@ -135,7 +132,7 @@ contract AdjustMakerTest is Base {
             TAKER_LIQ_RATIO,
             TAKER_BACKSTOP_RATIO
         );
-        Perp conversionPerp = createPerp(m);
+        IPerp conversionPerp = createPerp(m);
 
         uint256 makerPosId = openMaker(conversionPerp, maker1Params());
         openMaker(conversionPerp, maker2Params());
@@ -261,7 +258,7 @@ contract AdjustMakerTest is Base {
         uint256 wallet = USDC.balanceOf(users.maker1);
         uint256 perpBalance = USDC.balanceOf(address(perp));
         FundingState memory funding = perp.fundingState();
-        PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory physical = perp.rawPhysicalCapacity();
         Capacity memory cap = perp.capacity();
         uint256 next = perp.nextPosId();
 
@@ -287,7 +284,7 @@ contract AdjustMakerTest is Base {
         assertEq(perp.positions(posIds.maker1), expected);
         assertEq(perp.makerDetails(posIds.maker1), maker1DetailsBefore);
         assertEq(perp.fundingState(), funding);
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
+        assertEq(perp.rawPhysicalCapacity(), physical);
         assertEq(perp.capacity(), cap);
         assertEq(perp.openInterest(), OpenInterest(0, 0));
         assertEq(perp.feeFund(), FeeFund(0, 0, 0));
@@ -408,19 +405,21 @@ contract AdjustMakerTest is Base {
         e.cumulatives = perp.cumulatives();
         assertGt(e.cumulatives.shortUtilPaymentsX96, 0, "exercise a nonzero converted-side checkpoint");
         assertTrue(e.cumulatives.longUtilPaymentsX96 != e.cumulatives.shortUtilPaymentsX96, "distinguish the two sides");
-        (, uint160 sqrtPrice,,) = perp.poolState();
-        uint160 upper = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER);
-        (uint256 amount0,) =
-            principalAmounts(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice, false);
-        e.position.delta = e.position.delta
-            + removeLiquidityDelta(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice);
-        assertLt(e.position.delta.amount0(), 0, "maker converts into the short book");
-        e.oi = perp.openInterest();
-        e.oi.short += uint128(-e.position.delta.amount0());
-        e.funding = perp.fundingState();
-        e.funding.baseX96 += int256(amount0) * INT_Q96;
-        e.funding.inventoryX96 -= int256(uint256(MAKER_1_LIQUIDITY)) * int256(Q192 / sqrtPrice - Q192 / upper);
-        e.funding.makerLiquidity -= MAKER_1_LIQUIDITY;
+        {
+            (, uint160 sqrtPrice,,) = perp.poolState();
+            uint160 upper = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER);
+            (uint256 amount0,) =
+                principalAmounts(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice, false);
+            e.position.delta = e.position.delta
+                + removeLiquidityDelta(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice);
+            assertLt(e.position.delta.amount0(), 0, "maker converts into the short book");
+            e.oi = perp.openInterest();
+            e.oi.short += uint128(-e.position.delta.amount0());
+            e.funding = perp.fundingState();
+            e.funding.baseX96 += int256(amount0) * INT_Q96;
+            e.funding.inventoryX96 -= int256(uint256(MAKER_1_LIQUIDITY)) * int256(Q192 / sqrtPrice - Q192 / upper);
+            e.funding.makerLiquidity -= MAKER_1_LIQUIDITY;
+        }
         uint256 wallet = USDC.balanceOf(users.maker1);
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint256 next = perp.nextPosId();
@@ -644,7 +643,7 @@ contract AdjustMakerTest is Base {
         Maker memory maker = perp.makerDetails(posIds.maker1);
         (int24 tick,,,) = perp.poolState();
         (maker.lastCumlFunding, maker.lastLpFeeGrowthInsideX128) =
-            PerpMock(address(perp)).makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
+            perp.makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
         maker.lastFundingCorrectionX128 = perp.cumulatives().fundingCorrectionX128;
         uint256 wallet = USDC.balanceOf(users.maker1);
         uint256 perpBalance = USDC.balanceOf(address(perp));
@@ -722,8 +721,7 @@ contract AdjustMakerTest is Base {
         pos.margin = uint256(pv.settledMargin).toUint128();
         pos.lastCumlFundingX96 = perp.cumulatives().fundingX96;
         (int24 tick,,,) = perp.poolState();
-        (MakerFunding memory checkpoint,) =
-            PerpMock(address(perp)).makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
+        (MakerFunding memory checkpoint,) = perp.makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
         vm.expectEmit(address(perp));
         emit IPerp.MakerAdjusted(
             id,
@@ -792,7 +790,7 @@ contract AdjustMakerTest is Base {
         assertEq(perp.positions(posIds.maker1), expected.position);
         assertEq(perp.makerDetails(posIds.maker1), expected.maker);
         assertEq(perp.fundingState(), expected.funding);
-        PhysicalCapacity memory actual = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory actual = perp.rawPhysicalCapacity();
         assertEq(actual, expected.physical);
         assertEq(perp.solvencyState(), SolvencyState(0, totalMarginBefore));
         assertEq(perp.openInterest(), OpenInterest(0, 0));
@@ -826,7 +824,7 @@ contract AdjustMakerTest is Base {
         e.funding.baseX96 += int256(delta0) * INT_Q96;
         e.funding.inventoryX96 += int256(liquidityDelta) * int256(Q192 / sqrtPrice - Q192 / upper);
         e.funding.makerLiquidity = uint256(int256(e.funding.makerLiquidity) + liquidityDelta);
-        e.physical = PerpMock(address(perp)).rawPhysicalCapacity();
+        e.physical = perp.rawPhysicalCapacity();
         PhysicalCapacity memory contribution =
             physicalCapacityX64(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, amount, sqrtPrice);
         uint256 belowX64 = contribution.longCloseX64;
@@ -851,6 +849,6 @@ contract AdjustMakerTest is Base {
         assertEq(quoteResidual, -1, "remove rounds down after open rounds up");
         // Seed only collateral; real V4 removal still supplies the flat quote-loss boundary.
         // This isolates the final equity gate from the earlier negative-settled-margin cast.
-        upgradeToPerpMock(perp).setPositionMargin(posId, uint256(equity - quoteResidual).toUint128());
+        perp.setPositionMargin(posId, uint256(equity - quoteResidual).toUint128());
     }
 }

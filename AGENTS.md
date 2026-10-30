@@ -22,15 +22,20 @@ changes or the user explicitly asks.
   defaults are not deployment records; follow the flow in `justfile` rather than hand-editing them.
 - Run formatting and the affected test partition before committing. Run the production size check when deployable code
   changes. Read `justfile` and the workflows for the current checks.
-- Builds are slow (`via_ir`, high optimizer runs), and concurrent builds race on `out/` and `cache/`. Spawned subagents
-  must not build or test. The spawning agent waits for all of them to finish, builds and tests once, routes failures
-  back to the owning subagent, and reruns only the affected checks.
 - Preserve required CI jobs and aggregate gates; keep them unconditional and coordinate check-name changes with branch
   rules. Read the workflows for current test routing.
 - Market tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them explicitly and use
   `createPerp` for additional markets so user approvals are set. Invariants use their own setup and `hevm`. When
   replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports and dependency APIs before
   reusing helpers.
+- In the `default` and `deep` profiles, tests and the invariant harness compile without `via_ir`; `src/`, scripts,
+  `test/mocks/` and `test/unit/script/` keep IR and must not import `Base` or `test/utils/`.
+- Tests without `via_ir` must not import `Perp`, `PerpFactory`, `PerpMock`, `PerpV2` or the linked `Perp*Logic`
+  libraries: deploy them from artifacts and use their interfaces. `Base` markets run `PerpMock`; library suites seed it
+  through its setters and call its mirrors, and the invariant harness calls them on a standalone `PerpMock`. Add a
+  mirror rather than an import.
+- The `echidna` profile builds the campaign and `test/mocks/` with IR and links the libraries at the `echidna.yaml`
+  addresses. Build `benchmark/` only under `benchmark`, which runs production `Perp`.
 - Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit tests own
   function guards, arithmetic and storage behavior, even with a market fixture. Integration tests exercise real product
   contracts together; do not mock product modules or repeat unit-owned internal logic. Document external oracle and
@@ -50,6 +55,6 @@ changes or the user explicitly asks.
 - Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
 - Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
   preserve revision stamps and follow the benchmark-specific formatting workflow.
-- Dependencies are pinned git submodules. Verify APIs against the checked-out revision; consult the invariant README for
-  the required Echidna runtime.
+- Dependencies are pinned git submodules. Verify APIs against the checked-out revision; `ECHIDNA_PIN` in the `justfile`
+  pins the required Echidna runtime.
 - Preserve deployment order, deterministic address predictions, and their assertions when changing scripts.

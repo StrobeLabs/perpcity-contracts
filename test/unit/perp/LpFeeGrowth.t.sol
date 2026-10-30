@@ -7,21 +7,19 @@ import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { E6, Q128, Q96 } from "src/libraries/Constants.sol";
 import {
-    AdjustTakerParams,
     Cumulatives,
-    Maker,
     Modules,
     Position,
-    PositionPreview,
     PricePair,
-    TickInfo
+    TickInfo,
+    AdjustTakerParams,
+    Maker,
+    PositionPreview
 } from "src/libraries/Structs.sol";
-
-import { PerpMock } from "../../mocks/PerpMock.sol";
-import { LpFeeGrowthTestBase } from "../../utils/LpFeeGrowthTestBase.sol";
-import { SettableFunding } from "../../mocks/Funding.sol";
-import { FlatFees } from "../../mocks/Fees.sol";
-import { WidePriceImpact } from "../../mocks/PriceImpact.sol";
+import { FlatFees } from "./../../mocks/Fees.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
+import { WidePriceImpact } from "./../../mocks/PriceImpact.sol";
+import { LpFeeGrowthTestBase } from "./../../utils/LpFeeGrowthTestBase.sol";
 
 contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     using FixedPointMathLib for *;
@@ -249,7 +247,6 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
         fixedFunding.setRate(1e18);
         m.funding = fixedFunding;
         perp = createPerp(m);
-        upgradeToPerpMock(perp);
         perp.touch();
         skip(1 hours);
         perp.touch();
@@ -267,28 +264,35 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
         uint256 makerB =
             openMaker(makerParams(users.maker2, MAKER_MARGIN, START_TICK, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY));
 
-        (int24 tickPre,,,) = perp.poolState();
-        assertEq(tickPre, START_TICK, "snap.tick still on the initialized boundary after makers open");
+        {
+            (int24 tickPre,,,) = perp.poolState();
+            assertEq(tickPre, START_TICK, "snap.tick still on the initialized boundary after makers open");
+        }
 
         Position memory aBefore = perp.positions(makerA);
         Position memory bBefore = perp.positions(makerB);
 
-        TickInfo memory beforeTick = PerpMock(address(perp)).tickInfo(START_TICK);
+        TickInfo memory beforeTick = perp.tickInfo(START_TICK);
         Cumulatives memory globals = perp.cumulatives();
-        (, uint160 sqrtBefore,,) = perp.poolState();
-        uint256 crossVolume = SqrtPriceMath.getAmount1Delta(
-            TickMath.getSqrtPriceAtTick(START_TICK), sqrtBefore, MAKER_1_LIQUIDITY, false
-        );
-        (,, uint24 lpRate) = fees.fees(MAKER_1_LIQUIDITY, PricePair(0, 0), PricePair(0, 0));
-        uint256 atCrossGrowth =
-            globals.lpFeeGrowthGlobalX128 + crossVolume.fullMulDivUp(lpRate, E6).fullMulDiv(Q128, MAKER_1_LIQUIDITY);
+        uint256 atCrossGrowth;
+        {
+            (, uint160 sqrtBefore,,) = perp.poolState();
+            uint256 crossVolume = SqrtPriceMath.getAmount1Delta(
+                TickMath.getSqrtPriceAtTick(START_TICK), sqrtBefore, MAKER_1_LIQUIDITY, false
+            );
+            (,, uint24 lpRate) = fees.fees(MAKER_1_LIQUIDITY, PricePair(0, 0), PricePair(0, 0));
+            atCrossGrowth = globals.lpFeeGrowthGlobalX128
+                + crossVolume.fullMulDivUp(lpRate, E6).fullMulDiv(Q128, MAKER_1_LIQUIDITY);
+        }
         uint256 takerId = openTakerFor(users.taker2, TAKER_2_MARGIN, -0.3e6); // zero-for-one, descends through
         // START_TICK
 
-        (int24 tickPost,,,) = perp.poolState();
-        assertLt(tickPost, START_TICK, "swap must descend through the boundary");
+        {
+            (int24 tickPost,,,) = perp.poolState();
+            assertLt(tickPost, START_TICK, "swap must descend through the boundary");
+        }
 
-        TickInfo memory afterTick = PerpMock(address(perp)).tickInfo(START_TICK);
+        TickInfo memory afterTick = perp.tickInfo(START_TICK);
         TickInfo memory expectedTick = TickInfo({
             cumlFundingOppX96: globals.fundingX96 - beforeTick.cumlFundingOppX96,
             cumlFundingDivSqrtPOppX192: globals.fundingDivSqrtPX192 - beforeTick.cumlFundingDivSqrtPOppX192,
@@ -348,10 +352,6 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
         vm.label(address(utilizationFees), "RolloverFees");
         vm.prank(address(governor));
         perp.setFeesModule(utilizationFees);
-        LpFeeRolloverPerp implementation = new LpFeeRolloverPerp();
-        vm.label(address(implementation), "LpFeeRolloverPerp");
-        vm.prank(users.perpOwner);
-        perp.upgradeToAndCall(address(implementation), "");
 
         uint256 initial = vm.snapshotState();
         (uint256[3] memory expected, int256[3] memory expectedFunding, uint256 beforePending) = _rolloverPath();
@@ -359,8 +359,7 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
         uint256[2] memory offsets = [type(uint256).max - 1, type(uint256).max - beforePending - 1];
         for (uint256 scenario; scenario < offsets.length; ++scenario) {
             assertTrue(vm.revertToState(initial));
-            (int24 currentTick,,,) = perp.poolState();
-            LpFeeRolloverPerp(address(perp)).shiftLpHistory(offsets[scenario], replayMakers, currentTick);
+            _shiftLpHistory(offsets[scenario]);
             for (uint256 i; i < replayMakers.length; ++i) {
                 assertEq(perp.previewPosition(replayMakers[i]).pendingLpFees, 0, "history is already checkpointed");
             }
@@ -376,18 +375,21 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
         internal
         returns (uint256[3] memory rewards, int256[3] memory funding, uint256 beforePending)
     {
-        uint256 longId = openTakerFor(users.taker1, REPLAY_TAKER_MARGIN, 0.8e6);
-        (int24 tick,,,) = perp.poolState();
-        assertGt(tick, BOUNDARY_TICK, "cross the upper endpoint");
-        skip(1 hours);
-        perp.touch();
-        assertGt(perp.cumulatives().longUtilPaymentsX96, 0, "utilization precedes the reverse crossing");
-        // Close the long before the next swap moves below the range that provides its closing depth.
-        AdjustTakerParams memory close = adjustTakerParams(longId, 0, -0.8e6, true);
-        close.maxTotalFee = type(uint256).max;
-        vm.prank(users.taker1);
-        perp.adjustTaker(close);
-        assertEq(perp.positionOwner(longId), address(0), "reverse leg first retires the original long");
+        int24 tick;
+        {
+            uint256 longId = openTakerFor(users.taker1, REPLAY_TAKER_MARGIN, 0.8e6);
+            (tick,,,) = perp.poolState();
+            assertGt(tick, BOUNDARY_TICK, "cross the upper endpoint");
+            skip(1 hours);
+            perp.touch();
+            assertGt(perp.cumulatives().longUtilPaymentsX96, 0, "utilization precedes the reverse crossing");
+            // Close the long before the next swap moves below the range that provides its closing depth.
+            AdjustTakerParams memory close = adjustTakerParams(longId, 0, -0.8e6, true);
+            close.maxTotalFee = type(uint256).max;
+            vm.prank(users.taker1);
+            perp.adjustTaker(close);
+            assertEq(perp.positionOwner(longId), address(0), "reverse leg first retires the original long");
+        }
         replaySwap(-1.4e6);
         (tick,,,) = perp.poolState();
         assertLt(tick, MAKER_1_TICK_LOWER, "cross the lower endpoint");
@@ -404,8 +406,7 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
         address[3] memory holders = [users.maker1, users.maker1, users.maker2];
         for (uint256 i; i < replayMakers.length; ++i) {
             Maker memory maker = perp.makerDetails(replayMakers[i]);
-            (, uint256 inside) =
-                LpFeeRolloverPerp(address(perp)).makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
+            (, uint256 inside) = perp.makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
             uint256 growth;
             unchecked {
                 growth = inside - maker.lastLpFeeGrowthInsideX128;
@@ -426,18 +427,23 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
             assertEq(perp.previewPosition(replayMakers[i]).pendingLpFees, 0, "settled LP checkpoint is fresh");
         }
     }
-}
 
-/// @dev Sets the starting LP fee history. Swaps, accrual, previews and settlement use the market code.
-contract LpFeeRolloverPerp is PerpMock {
-    function shiftLpHistory(uint256 offset, uint256[3] calldata makerIds, int24 currentTick) external {
+    /// @dev Adds `offset` to the global LP fee growth and to the LP checkpoint of each replay maker in range at the
+    /// current tick, so later accrual crosses the 2^256 modulus without changing any maker's entitlement.
+    function _shiftLpHistory(uint256 offset) internal {
+        Cumulatives memory cumls = perp.cumulatives();
         unchecked {
-            _s.cumls.lpFeeGrowthGlobalX128 += offset;
-            for (uint256 i; i < makerIds.length; ++i) {
-                Maker storage maker = _s.makers[makerIds[i]];
-                if (currentTick >= maker.tickLower && currentTick < maker.tickUpper) {
+            cumls.lpFeeGrowthGlobalX128 += offset;
+        }
+        perp.setCumulatives(cumls);
+        (int24 currentTick,,,) = perp.poolState();
+        for (uint256 i; i < replayMakers.length; ++i) {
+            Maker memory maker = perp.makerDetails(replayMakers[i]);
+            if (currentTick >= maker.tickLower && currentTick < maker.tickUpper) {
+                unchecked {
                     maker.lastLpFeeGrowthInsideX128 += offset;
                 }
+                perp.setMaker(replayMakers[i], maker);
             }
         }
     }

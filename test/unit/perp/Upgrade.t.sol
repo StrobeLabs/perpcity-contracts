@@ -11,11 +11,10 @@ import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
-import { Perp } from "src/Perp.sol";
 import { PerpGuardHook } from "src/PerpGuardHook.sol";
 
 import { Base } from "../../Base.sol";
-import { PerpV2 } from "../../mocks/PerpV2.sol";
+import { IPerpV2 } from "../../mocks/IPerpV2.sol";
 
 contract UpgradeTest is Base {
     using SafeTransferLib for address;
@@ -23,16 +22,16 @@ contract UpgradeTest is Base {
     /// @dev The value `PerpV2.initializeV2` migrates into storage.
     uint256 internal constant MIGRATION_VALUE = 42;
 
-    Perp internal implementation;
-    PerpV2 internal nextImplementation;
+    IPerp internal implementation;
+    IPerpV2 internal nextImplementation;
     // Cached so _initialize makes no external call before the one an expectRevert guards.
     PoolKey internal perpPoolKey;
 
     function setUp() public override {
         super.setUp();
-        implementation = Perp(perpFactory.perpImplementation());
+        implementation = IPerp(perpFactory.perpImplementation());
         perpPoolKey = perp.poolKey();
-        nextImplementation = new PerpV2();
+        nextImplementation = IPerpV2(deployCode("PerpV2.sol"));
         vm.label(address(nextImplementation), "nextImplementation");
     }
 
@@ -44,7 +43,7 @@ contract UpgradeTest is Base {
     }
 
     function test_initialize_Reverts_NotAnERC1967Proxy() public {
-        Perp clone = Perp(LibClone.clone(address(implementation)));
+        IPerp clone = IPerp(LibClone.clone(address(implementation)));
         vm.label(address(clone), "clone");
         vm.expectRevert(UUPSUpgradeable.UUPSUnauthorizedCallContext.selector);
         _initialize(clone);
@@ -56,7 +55,7 @@ contract UpgradeTest is Base {
     }
 
     function test_upgradeToAndCall_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(perp.upgradeToAndCall, (address(nextImplementation), "")));
+        expectRevert_NotOwner(abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (address(nextImplementation), "")));
     }
 
     function test_upgradeToAndCall_Reverts_Abdicated() public {
@@ -103,10 +102,10 @@ contract UpgradeTest is Base {
         vm.expectEmit(address(perp));
         emit IERC1967.Upgraded(address(nextImplementation));
         vm.prank(users.perpOwner);
-        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (MIGRATION_VALUE)));
+        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(IPerpV2.initializeV2, (MIGRATION_VALUE)));
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
-        assertEq(PerpV2(address(perp)).migrationValue(), MIGRATION_VALUE);
+        assertEq(IPerpV2(address(perp)).migrationValue(), MIGRATION_VALUE);
     }
 
     function test_upgradeToAndCall_PreservesPerpStateAndTrading() public {
@@ -120,12 +119,12 @@ contract UpgradeTest is Base {
         uint256 usdcBefore = USDC.balanceOf(address(perp));
 
         vm.prank(users.perpOwner);
-        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (MIGRATION_VALUE)));
+        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(IPerpV2.initializeV2, (MIGRATION_VALUE)));
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
         assertEq(_perpState(posIds.maker1, posIds.taker1), stateBefore, "market state changed during upgrade");
         assertEq(USDC.balanceOf(address(perp)), usdcBefore);
-        assertEq(PerpV2(address(perp)).migrationValue(), MIGRATION_VALUE);
+        assertEq(IPerpV2(address(perp)).migrationValue(), MIGRATION_VALUE);
         assertTrue(perp.abdicated(IPerp.setWithdrawalController.selector));
         assertEq(controller.perp(), address(perp));
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
@@ -142,7 +141,7 @@ contract UpgradeTest is Base {
 
     function test_upgradeToAndCall_PerpsShareImplementationButUpgradeIndependently() public {
         uint24 secondEmaWindow = 5 minutes;
-        Perp second = Perp(
+        IPerp second = IPerp(
             perpFactory.createPerp(
                 users.perpOwner,
                 address(governor),
@@ -169,7 +168,7 @@ contract UpgradeTest is Base {
 
     // Helpers
 
-    function _initialize(Perp target) internal {
+    function _initialize(IPerp target) internal {
         target.initialize(
             protocolFeeManager,
             PROTOCOL_FEE,

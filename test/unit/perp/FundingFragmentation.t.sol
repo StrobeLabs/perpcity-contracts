@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { Modules, OpenMakerParams } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { Base } from "./../../Base.sol";
 import { SettableFunding } from "./../../mocks/Funding.sol";
 
@@ -15,8 +15,8 @@ contract FundingFragmentationTest is Base {
     int88 internal constant LARGE_FUNDING_RATE = 1e24;
 
     SettableFunding internal fixedFunding;
-    Perp internal consolidated;
-    Perp internal fragmented;
+    IPerp internal consolidated;
+    IPerp internal fragmented;
     uint256 internal consolidatedId;
     uint256[] internal fragmentedIds;
 
@@ -108,7 +108,7 @@ contract FundingFragmentationTest is Base {
         assertGe(fragmentedFunding, consolidatedFunding - 1, "swap fragmentation improved the receiver side");
     }
 
-    function _openMaker(Perp _perp, uint128 liquidity, uint128 margin) internal returns (uint256) {
+    function _openMaker(IPerp _perp, uint128 liquidity, uint128 margin) internal returns (uint256) {
         OpenMakerParams memory params = maker1Params();
         params.liquidity = liquidity;
         params.margin = margin;
