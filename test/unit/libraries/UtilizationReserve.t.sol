@@ -152,7 +152,7 @@ contract UtilizationReserveTest is Base {
         perp.setCumulatives(cumls);
     }
 
-    /// @dev Checkpoints the side `perpDelta` holds, as a write path does for the balance it stores.
+    /// @dev Stores the current taker checkpoints for the side selected by `perpDelta`.
     function _checkpoint(int128 perpDelta) internal {
         perp.setTaker(TAKER_ID, perp.currentTaker(perpDelta));
     }

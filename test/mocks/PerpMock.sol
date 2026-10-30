@@ -27,10 +27,9 @@ import {
 import { Perp } from "src/Perp.sol";
 import { IPerpMockExtension } from "./IPerpMock.sol";
 
-/// @dev Mock for `Perp` with getters for the market state that `Perp` keeps internal, setters for states that the
-/// entry points cannot reach directly, and mirrors of the library functions tests call directly. `Base` deploys every
-/// market with it as the implementation, and library suites seed that market's storage through the setters. See
-/// `IPerpMockExtension` for the documentation.
+/// @dev Adds internal-state getters, setters and library wrappers to `Perp`. The setters let tests create states
+/// that market entry points cannot reach directly. `Base` uses this implementation for each market, and library
+/// suites set up market storage through the setters. `IPerpMockExtension` documents each function.
 contract PerpMock is Perp, IPerpMockExtension {
     /*//////////////////////////////////////////////////////////////////////////
                                       GETTERS

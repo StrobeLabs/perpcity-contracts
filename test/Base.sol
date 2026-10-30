@@ -58,9 +58,9 @@ import { PosIds } from "./utils/Types.sol";
 import { UtilizationReference } from "./utils/UtilizationReference.sol";
 
 /// @notice Shared fixture for the unit and fuzz tests: deploys the protocol with the default modules, creates the
-/// users with initial USDC balances, and creates the default market. Markets run `PerpMock`, which adds getters,
-/// setters and library mirrors to `Perp`. Contracts that compile only via IR come from their artifacts through
-/// `deployCode`, so suites built on this fixture compile without via_ir.
+/// users with initial USDC balances, and creates the default market. Markets run `PerpMock`, which adds state
+/// getters, setters and library wrappers to `Perp`. The fixture uses `deployCode` to deploy IR-compiled artifacts,
+/// so test suites can compile without `via_ir`.
 abstract contract Base is Defaults, Assertions {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
@@ -174,7 +174,7 @@ abstract contract Base is Defaults, Assertions {
         labelContracts();
     }
 
-    /// @dev The implementation the factory deploys every market with. Benchmarks override it with `Perp`.
+    /// @dev Returns the implementation the factory uses for each market. Benchmarks override this to use `Perp`.
     function deployPerpImplementation() internal virtual returns (address) {
         return deployCode("PerpMock.sol");
     }

@@ -88,11 +88,11 @@ interface IWithdrawalController {
                                  CONTROLLER STATE VIEW
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Returns the challenge window applied to every pending claim; readiness derives from it live.
+    /// @notice Returns the current challenge window. This window determines when each pending claim is ready.
     /// @return The claim delay in seconds.
     function challengeWindow() external view returns (uint48);
 
-    /// @notice Returns an escrowed claim. Ids are monotonically increasing and never reused.
+    /// @notice Returns an escrowed claim. Claim IDs increase and are never reused.
     /// @param claimId The escrowed claim ID.
     /// @return originalAmount The amount queued, in USDC decimals.
     /// @return currentAmount The amount still claimable after reductions, in USDC decimals.

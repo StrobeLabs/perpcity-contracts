@@ -601,7 +601,7 @@ contract MoveMakerTest is Base {
         Position memory pos = perp.positions(posId);
         pos.margin = uint256(int256(uint256(pos.margin)) - realizedQuote).toUint128();
         pos.delta = toBalanceDelta(pos.delta.amount0(), int128(int256(pos.delta.amount1()) + realizedQuote));
-        // Hashed in groups: one encode of every field exceeds the legacy pipeline's stack limit.
+        // Hash fields in groups because encoding every field together exceeds the stack limit without via_ir.
         return keccak256(
             abi.encode(_positionStateHash(posId, pos), _accountingStateHash(), _poolStateHash(), _custodyStateHash())
         );
@@ -729,8 +729,8 @@ contract MoveMakerTest is Base {
         assertEq(reopenedLimit, movedLimit, "remaining controller state");
     }
 
-    /// @dev Reference path for a move: fully closes `oldId` with adjustMaker, then reopens the actual close payout
-    /// on the move's range. Returns the replacement id and the reinvested payout.
+    /// @dev Closes `oldId` with `adjustMaker`, then reinvests the close payout in the move's range.
+    /// Returns the replacement ID and the reinvested payout for comparison with `moveMaker`.
     function _closeAndReopen(
         uint256 oldId,
         OpenMakerParams memory old,

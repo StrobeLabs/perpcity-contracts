@@ -413,7 +413,7 @@ contract AccrueTest is Base {
         e.cumls.shortUtilPaymentsX96 += shortFee;
     }
 
-    /// @dev The per-liquidity funding correction for the makers' net position `fs` over the funding `funding`.
+    /// @dev Returns the funding correction per unit of liquidity for the makers' net position in `fs`.
     function _fundingCorrectionX128(FundingState memory fs, int256 funding) internal pure returns (int256) {
         return
             (-(fs.baseX96 + fs.inventoryX96))
@@ -421,8 +421,8 @@ contract AccrueTest is Base {
                 .sFullMulDiv(1, fs.makerLiquidity, true);
     }
 
-    /// @dev Sets the rates, band and maker 1 capacity that the refresh `elapsed` from now caches into `e`, from `e`'s
-    /// index and EMAs and the pool's `amm` and `sqrtPrice`.
+    /// @dev Computes the rates, band and maker 1 capacity expected after `elapsed` and stores them in `e`.
+    /// Uses the index and EMAs in `e` and the pool prices `amm` and `sqrtPrice`.
     function _expectRefresh(
         TouchExpected memory e,
         Modules memory incoming,

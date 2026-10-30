@@ -193,7 +193,8 @@ contract PerpLogicFundingMathFuzzTest is Base {
         return perp.makerFundingAccrued(cumls, pos, maker, current, lower, upper);
     }
 
-    /// @dev The exact base (Q96), below and within (Q192) and correction (Q128) numerators of the four funding terms.
+    /// @dev Returns the exact numerators of the four funding terms.
+    /// The base uses Q96, below and within use Q192, and the correction uses Q128.
     function _fourTermNumerators(
         int32 base,
         uint32 liquidity,
@@ -558,7 +559,7 @@ contract PerpLogicMathFuzzTest is Base {
         return feeBase.fullMulDiv(LIQ_FEE, E6);
     }
 
-    /// @dev Values a maker with the pool at `from` and at `to`: the move must raise its value by at most its PnL.
+    /// @dev Checks that moving the pool from `from` to `to` raises the maker's value by at most its PnL.
     function _assertPoolMoveWithinPnl(
         BalanceDelta delta,
         uint160 from,
@@ -598,7 +599,7 @@ contract PerpLogicMathFuzzTest is Base {
         assertGe(valAfter, valBefore + perps.fullMulDiv(markPrice, Q96), "the add did not raise value by its deposit");
     }
 
-    /// @dev Checks a maker's `value` against its balance sheet at `markPrice`: its range `inventory` and its legs.
+    /// @dev Checks a maker's `value` against its range `inventory` and position assets and debts at `markPrice`.
     function _assertWithinBalanceSheet(
         int128 amt0,
         int128 amt1,

@@ -70,7 +70,7 @@
 # Compilation profile for the echidna_custom campaign (`just invariant`).
 [profile.echidna]
   src = "src"
-  # Builds the harness and test/mocks/, whose PerpMock the harness loads through getCode.
+  # Build the invariant tests and test/mocks/. The tests load PerpMock through getCode.
   test = "test"
   skip = ["test/{Base.sol,fuzz/**,integration/**,unit/**}"]
   solc_version = "0.8.30"

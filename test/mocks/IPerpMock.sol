@@ -23,9 +23,8 @@ import {
     TickInfo
 } from "src/libraries/Structs.sol";
 
-/// @dev The functions `PerpMock` adds to `Perp`: getters and setters for state the entry points keep internal, and
-/// mirrors of the library functions tests call directly. `PerpMock` compiles via IR, so tests compiled without it call
-/// these through `IPerpMock`.
+/// @dev Declares the state getters, setters and library wrappers that `PerpMock` adds to `Perp`.
+/// Tests compiled without `via_ir` use `IPerpMock` to call the IR-compiled implementation.
 interface IPerpMockExtension {
     /*//////////////////////////////////////////////////////////////////////////
                                       GETTERS
@@ -301,9 +300,8 @@ interface IPerpMockExtension {
     function valPnl(BalanceDelta delta, uint256 markP) external pure returns (uint256 posVal, int256 unrealizedPnl);
 }
 
-/// @dev The full surface of a market whose implementation is `PerpMock`: `IPerp`, the pool callback, the mock's
-/// extension, and the ownership transfer and UUPS upgrade entry points. `PerpMock` cannot inherit this interface
-/// because `Perp.owner` overrides two bases without being virtual.
+/// @dev Combines `IPerp`, the pool callback, the mock functions, ownership transfer and UUPS upgrades.
+/// `PerpMock` cannot inherit this interface because `Perp.owner` overrides two bases without being virtual.
 interface IPerpMock is IPerp, IUnlockCallback, IPerpMockExtension {
     /// @dev `Ownable.transferOwnership`, which `Perp` inherits but `IPerp` does not declare.
     function transferOwnership(address newOwner) external payable;
