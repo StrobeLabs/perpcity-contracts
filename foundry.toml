@@ -10,12 +10,12 @@
   # Keeps the storage layout in artifacts so `forge inspect` and the layout snapshot work off the cache.
   extra_output = ["storageLayout"]
 
-  # Only src, scripts, mocks, the script tests and test/invariant/mirrors/ compile with via_ir.
+  # Only src, scripts, mocks and the script tests compile with via_ir.
   additional_compiler_profiles = [{ name = "legacy", via_ir = false, optimizer = false }]
   compilation_restrictions = [
-    { paths = "test/{Base.sol,fuzz/**,integration/**,utils/**}", via_ir = false },
-    { paths = "test/invariant/[!m]*", via_ir = false },
-    { paths = "test/unit/[!s]*/**", via_ir = false },
+    { paths = "test/{Base.sol,fuzz/**,integration/**,invariant/**,utils/**}", via_ir = false },
+    { paths = "test/unit/{accounting-token,fixtures,libraries,module-registry,modules,perp}/**", via_ir = false },
+    { paths = "test/unit/{perp-factory,perp-guard-hook,protocol-fee-manager,withdrawal-controller}/**", via_ir = false },
   ]
 
   remappings = [
@@ -70,7 +70,9 @@
 # Compilation profile for the echidna_custom campaign (`just invariant`).
 [profile.echidna]
   src = "src"
-  test = "test/invariant"
+  # Builds the harness and test/mocks/, whose PerpMock the harness loads through getCode.
+  test = "test"
+  skip = ["test/{Base.sol,fuzz/**,integration/**,unit/**}"]
   solc_version = "0.8.30"
   evm_version = "prague"
   via_ir = true
