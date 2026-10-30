@@ -28,17 +28,14 @@ changes or the user explicitly asks.
   `createPerp` for additional markets so user approvals are set. Invariants use their own setup and `hevm`. When
   replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports and dependency APIs before
   reusing helpers.
-- In the `default` and `deep` profiles, tests and the invariant harness compile with the unoptimized `legacy` profile;
-  `src/`, scripts, `test/mocks/` and `test/unit/script/` keep optimized IR and must not import `Base` or `test/utils/`.
-  Contracts that legacy code creates with `new` run their legacy build.
-- Legacy code must not import `Perp`, `PerpFactory`, `PerpMock`, `PerpV2` or the linked `Perp*Logic` libraries: deploy
-  them from artifacts (`deployCode`, or `hevm.getCode` in the harness) and use their interfaces. `Base` markets run
-  `PerpMock`; library suites seed it through its setters and call its mirrors, and the harness calls the mirrors on a
-  standalone `PerpMock`. Add a mirror rather than an import.
-- Legacy codegen reaches only 16 stack slots: split functions or bundle locals into memory structs.
-- `forge test` includes `test/invariant/`. The `echidna` profile builds the campaign and `test/mocks/` with IR and links
-  the libraries at the `echidna.yaml` addresses, since echidna_custom's `getCode` accepts only linked bytecode. Build
-  `benchmark/` only under `benchmark`, which runs production `Perp` with IR.
+- In the `default` and `deep` profiles, tests and the invariant harness compile without `via_ir`; `src/`, scripts,
+  `test/mocks/` and `test/unit/script/` keep IR and must not import `Base` or `test/utils/`.
+- Tests without `via_ir` must not import `Perp`, `PerpFactory`, `PerpMock`, `PerpV2` or the linked `Perp*Logic`
+  libraries: deploy them from artifacts and use their interfaces. `Base` markets run `PerpMock`; library suites seed it
+  through its setters and call its mirrors, and the invariant harness calls them on a standalone `PerpMock`. Add a
+  mirror rather than an import.
+- The `echidna` profile builds the campaign and `test/mocks/` with IR and links the libraries at the `echidna.yaml`
+  addresses. Build `benchmark/` only under `benchmark`, which runs production `Perp`.
 - Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit tests own
   function guards, arithmetic and storage behavior, even with a market fixture. Integration tests exercise real product
   contracts together; do not mock product modules or repeat unit-owned internal logic. Document external oracle and
