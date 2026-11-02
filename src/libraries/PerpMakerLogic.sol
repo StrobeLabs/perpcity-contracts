@@ -138,7 +138,7 @@ library PerpMakerLogic {
         int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
         Delta oldDelta = pos.delta;
 
-        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
+        int256 settledMargin = preSettledMargin + p.marginDelta;
         pos.delta = oldDelta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -146,6 +146,9 @@ library PerpMakerLogic {
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
+
+        // The quote balance can cover negative cash when the position closes.
+        if (maker.liquidity != 0 || pos.delta.amount0() != 0) pos.margin = settledMargin.toUint256().toUint128();
 
         PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta, delta.amount0()
@@ -165,7 +168,7 @@ library PerpMakerLogic {
             PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, false);
         }
 
-        require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
+        require(p.marginDelta >= 0 || settledMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
         PerpLogic.transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
@@ -233,7 +236,7 @@ library PerpMakerLogic {
                     MakerFunding(0, 0)
                 );
             } else {
-                int256 equity = pos.margin.toInt256() + pos.delta.amount1();
+                int256 equity = settledMargin + pos.delta.amount1();
                 require(equity >= 0, Errors.NegativeMargin());
                 PerpLogic.transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
