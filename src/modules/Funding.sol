@@ -66,8 +66,7 @@ contract Funding is IFunding, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Sets the WAD-scaled multiplier applied to the AMM/index EMA spread before capping.
-    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits
-    /// {FundingRateMultiplierSet}.
+    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits {FundingRateMultiplierSet}.
     /// @param newFundingRateMultiplier The new spread multiplier, scaled by 1e18; must fit uint128.
     function setFundingRateMultiplier(uint256 newFundingRateMultiplier) external onlyOwner {
         require(newFundingRateMultiplier <= _MAX_FUNDING_RATE_MULTIPLIER, FundingRateMultiplierTooHigh());

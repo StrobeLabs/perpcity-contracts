@@ -612,8 +612,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         require(posOwner != address(0), Errors.PositionDoesNotExist());
     }
 
-    /// @dev Records every open, close, liquidation, or backstop ownership transition through one event-emitting
-    /// path.
+    /// @dev Records every open, close, liquidation, or backstop ownership transition through one event-emitting path.
     function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) private {
         positionOwner[posId] = newOwner;
         emit PositionOwnerUpdated(posId, oldOwner, newOwner);

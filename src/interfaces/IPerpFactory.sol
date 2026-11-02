@@ -69,8 +69,7 @@ interface IPerpFactory {
     /// - The salt is namespaced by the caller. Module registration is informational and is not required.
     ///
     /// Requirements:
-    /// - The EMA window and governor must be nonzero; the beacon must be readable, fresh, and within the index
-    /// domain.
+    /// - The EMA window and governor must be nonzero; the beacon must be readable, fresh, and within the index domain.
     /// - The fee module must expose `maxSwapFee`; the challenge window must be nonzero.
     ///
     /// @param owner The initial owner of the perp.
@@ -81,7 +80,6 @@ interface IPerpFactory {
     /// @param salt A salt for unique deployment of the perp.
     /// @param withdrawalConfig The market's instant-withdrawal bucket and challenge window. There are no factory
     /// defaults; a zero challenge window is rejected, and a zero bucket queues every payout.
-    ///
     /// @return perp The address of the new perp proxy.
     function createPerp(
         address owner,
