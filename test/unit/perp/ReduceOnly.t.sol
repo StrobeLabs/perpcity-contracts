@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import { Errors } from "src/libraries/Errors.sol";
+import { AdjustTakerParams } from "src/libraries/Structs.sol";
 
 import { Base } from "../../Base.sol";
 
@@ -39,6 +40,21 @@ contract ReduceOnlyTest is Base {
             vm.prank(holders[i]);
             perp.adjustTaker(adjustTakerParams(ids[i], 0, -(pre * 2), true));
         }
+    }
+
+    function test_adjustTaker_Reverts_ReduceOnlyViolated_ExtremeDelta() public {
+        // Build with a bounded delta first: the default fee bound cannot take the extreme values.
+        AdjustTakerParams memory params = adjustTakerParams(posIds.taker1, 0, 1, true);
+        params.perpDelta = type(int256).max;
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
+        vm.prank(users.taker1);
+        perp.adjustTaker(params);
+
+        params = adjustTakerParams(posIds.taker2, 0, -1, true);
+        params.perpDelta = type(int256).min;
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
+        vm.prank(users.taker2);
+        perp.adjustTaker(params);
     }
 
     // Happy paths

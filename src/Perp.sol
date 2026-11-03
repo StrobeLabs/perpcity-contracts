@@ -121,7 +121,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         initializer
         onlyProxy
     {
-        require(_governor != address(0), Errors.ZeroAddress());
+        _setGovernor(_governor);
 
         (currency0, currency1) = (_poolKey.currency0, _poolKey.currency1);
         hooks = _poolKey.hooks;
@@ -130,7 +130,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
         _s.emas = PricePair({ ammPrice: index, index: index });
         _s.emaWindow = _emaWindow;
-        _s.governor = _governor;
         _s.latency = _latency;
         _s.modules = _modules;
         _s.nextPosId = 1;
@@ -511,6 +510,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
     /// @inheritdoc IPerp
     function setGovernor(address newGovernor) external onlyGovernor notAbdicated {
+        _setGovernor(newGovernor);
+    }
+
+    /// @dev Checks the new governor is not zero address and updates it.
+    function _setGovernor(address newGovernor) private {
         require(newGovernor != address(0), Errors.ZeroAddress());
         _s.governor = newGovernor;
         emit SetGovernor(newGovernor);
@@ -608,8 +612,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         require(posOwner != address(0), Errors.PositionDoesNotExist());
     }
 
-    /// @dev Records every open, close, liquidation, or backstop ownership transition through one event-emitting
-    /// path.
+    /// @dev Records every open, close, liquidation, or backstop ownership transition through one event-emitting path.
     function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) private {
         positionOwner[posId] = newOwner;
         emit PositionOwnerUpdated(posId, oldOwner, newOwner);
@@ -624,18 +627,13 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         require(block.timestamp <= deadline, Errors.DeadlineExpired());
     }
 
-    /// @dev Rejects an increase in absolute perp exposure or a flip through zero to the opposite side.
+    /// @dev Rejects an increase in absolute perp exposure or a flip through zero to the opposite side: the delta
+    /// must lie between zero and the delta that closes the position exactly. Compares without adding, so
+    /// out-of-range deltas cannot overflow.
     function _checkReduceOnly(int128 positionPreDelta, int256 delta) private pure {
-        int256 positionPostDelta = int256(positionPreDelta) + delta;
-
-        require(
-            FixedPointMathLib.abs(positionPostDelta) <= FixedPointMathLib.abs(int256(positionPreDelta)),
-            Errors.ReduceOnlyViolated()
-        );
-
-        require(
-            positionPostDelta == 0 || (positionPostDelta > 0) == (positionPreDelta > 0), Errors.ReduceOnlyViolated()
-        );
+        int256 closingDelta = -int256(positionPreDelta);
+        (int256 lowest, int256 highest) = closingDelta < 0 ? (closingDelta, int256(0)) : (int256(0), closingDelta);
+        require(lowest <= delta && delta <= highest, Errors.ReduceOnlyViolated());
     }
 
     /// @dev Requires the supplied margin to fit the signed collateral-transfer representation.

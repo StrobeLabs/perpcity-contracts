@@ -118,14 +118,12 @@ struct WithdrawalConfig {
 /// @param governor The market's delayed authority: loosens withdrawal protections and rotates the controller.
 /// @param permissionlessDonationsEnabled When false (the default), only the market owner may donate; when true,
 /// anyone may.
-///
 /// @param emaWindow The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
 /// @param latency The max beacon-observation age in seconds accepted by accrual beacon reads.
 /// @param nextPosId The next position ID to allocate.
 /// @param protocolFee The cached protocol fee, scaled by 1e6.
 /// @param tvlCap Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
 /// treated as already exited, so they do not count toward the cap.
-///
 /// @param fundingState Exact sums of the funding ledger, maintained without iterating positions.
 /// @param utilizationBand Strict bounds used to allocate the elapsed utilization interval.
 struct PerpStorage {
@@ -164,8 +162,7 @@ struct PerpStorage {
 /// @param liquidity The position's remaining range liquidity.
 /// @param lastLpFeeGrowthInsideX128 The last combined LP and utilization fee-growth checkpoint, scaled by 2^128.
 /// @param lastCumlFunding Funding checkpoints for range-based maker exposure.
-/// @param lastFundingCorrectionX128 Global funding reconciliation checkpoint while this position supplies
-/// liquidity.
+/// @param lastFundingCorrectionX128 Global funding reconciliation checkpoint while this position supplies liquidity.
 struct Maker {
     int24 tickLower;
     int24 tickUpper;
@@ -186,11 +183,8 @@ struct Position {
 }
 
 /// @notice Side-specific utilization checkpoints selected by the sign of the position's perp balance.
-/// @param lastUtilPaymentsX96 The last total utilization payment per perp atom for the position's side, scaled by
-/// 2^96.
-///
-/// @param lastReserveUtilPaymentsX96 The last reserve payment per perp atom for the position's side, scaled by
-/// 2^96.
+/// @param lastUtilPaymentsX96 The last total utilization payment per perp atom for the position's side, scaled by 2^96.
+/// @param lastReserveUtilPaymentsX96 The last reserve payment per perp atom for the position's side, scaled by 2^96.
 struct Taker {
     uint256 lastUtilPaymentsX96;
     uint256 lastReserveUtilPaymentsX96;
@@ -268,10 +262,7 @@ struct UtilizationBand {
 /// @param fundingX96 The signed cumulative funding payment per perp atom, scaled by 2^96.
 /// @param fundingDivSqrtPX192 Integral of fundingX96 times the Q96 inverse-sqrt-price basis, without intermediate
 /// division.
-///
-/// @param lpFeeGrowthGlobalX128 The global combined LP and utilization fee growth per liquidity unit, scaled by
-/// 2^128.
-///
+/// @param lpFeeGrowthGlobalX128 The global combined LP and utilization fee growth per liquidity unit, scaled by 2^128.
 /// @param longUtilPaymentsX96 The total long-side utilization payment per perp atom, scaled by 2^96.
 /// @param shortUtilPaymentsX96 The total short-side utilization payment per perp atom, scaled by 2^96.
 /// @param longReserveUtilPaymentsX96 The reserve-directed long-side payment per perp atom, scaled by 2^96.
@@ -290,8 +281,7 @@ struct Cumulatives {
 
 /// @notice Range-dependent funding checkpoints with the two within-range inventory terms stored combined.
 /// @param belowX96 The cumulative funding accrued while price is below the maker range, scaled by 2^96.
-/// @param withinInventoryX192 The within-range funding integral against `1/sqrt(P) - 1/sqrt(upper)`, scaled by
-/// 2^192.
+/// @param withinInventoryX192 The within-range funding integral against `1/sqrt(P) - 1/sqrt(upper)`, scaled by 2^192.
 struct MakerFunding {
     int256 belowX96;
     int256 withinInventoryX192;
@@ -323,7 +313,6 @@ struct Rates {
 /// @param cumlFundingOppX96 The cumulative funding on the opposite side of this tick, scaled by 2^96.
 /// @param cumlFundingDivSqrtPOppX192 The opposite-side funding integral against inverse square root price, scaled
 /// by 2^192.
-///
 /// @param lpFeeGrowthOutsideX128 The combined fee growth outside this tick, scaled by 2^128.
 struct TickInfo {
     int256 cumlFundingOppX96;
@@ -365,7 +354,6 @@ struct FeeQuote {
 /// @param markPrice Mark price the preview was evaluated at, scaled by 2^96.
 /// @param settledMargin Stored margin plus combined LP/utilization earnings minus pending funding (maker), or minus
 /// pending funding and utilization payments (taker).
-///
 /// @param pendingLpFees Combined LP and utilization earnings credited on settlement. Always 0 for takers.
 /// @param pendingFunding Pending funding since the position's checkpoint; positive is owed by the position.
 /// @param pendingUtil Total utilization payments owed by takers. Maker earnings are included in pendingLpFees.
@@ -375,10 +363,8 @@ struct FeeQuote {
 /// @param equity settledMargin + unrealizedPnl.
 /// @param meetsInitialMargin Whether cash-backed equity (settledMargin plus unrealizedPnl only when negative) meets
 /// the live initial margin ratio for the position's current side.
-///
 /// @param liquidatable Whether a full-size liquidation is currently eligible. The gate subtracts the nominal fee;
 /// the action can still revert for other reasons (e.g. physical capacity or price impact).
-///
 /// @param backstoppable Whether the position is below its backstop threshold.
 /// @param nominalLiqFee Full-size nominal fee; maker previews exclude residual taker value and V4 rounding loss.
 /// @param payableLiqFee The fee estimate before execution costs and payout haircuts. Caps the nominal fee at

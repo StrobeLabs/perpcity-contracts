@@ -266,7 +266,8 @@ interface IPerp {
         MakerFunding lastCumlFunding
     );
 
-    /// @notice Emitted when a signed margin transfer updates active collateral.
+    /// @notice Emitted when a signed margin transfer updates active collateral. Skipped for zero deltas.
+    /// A negative marginDelta is the gross claim, paid net of any LossSocialized haircut.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
     /// @param totalMargin The active collateral after this accounting step, in USDC decimals.
     event MarginTransferred(int128 marginDelta, uint128 totalMargin);
@@ -521,6 +522,7 @@ interface IPerp {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Initializes a new market; the factory calls it while creating the proxy.
+    /// @dev Emits {SetGovernor}.
     ///
     /// Requirements:
     /// - The call must initialize an ERC-1967 proxy exactly once, and the governor must be nonzero.
@@ -635,7 +637,6 @@ interface IPerp {
     /// per-segment rounding can make shortClose overstate fillable buys; longClose only understates sells.
     /// Voluntary closes require full fills. A full short liquidation may write off only the ledger's excess
     /// over the pool's remaining inventory, subject to the price-impact checks.
-    ///
     /// @return longClose The ledger depth backing long-closing sells into ranges at or below the AMM price.
     /// @return shortClose The ledger depth backing short-closing buys from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
@@ -687,9 +688,7 @@ interface IPerp {
     function rates() external view returns (Rates memory);
 
     /// @notice Returns the beacon's index value, scaled by 2^96.
-    /// @dev Rejects unreadable, stale, future-dated, or out-of-domain observations using the market's current
-    /// latency.
-    ///
+    /// @dev Rejects unreadable, stale, future-dated, or out-of-domain observations using the market's current latency.
     /// @param beacon The address of beacon to read.
     /// @return The validated beacon index, scaled by 2^96.
     function readBeaconIndex(IBeacon beacon) external view returns (uint128);
@@ -777,8 +776,7 @@ interface IPerp {
     function moveMaker(MoveMakerParams calldata params) external;
 
     /// @notice Liquidates part or all of an unhealthy maker position. Permissionless.
-    /// @dev Emits the applicable position lifecycle event, then {MakerLiquidated}, and clears ownership on full
-    /// close.
+    /// @dev Emits the applicable position lifecycle event, then {MakerLiquidated}, and clears ownership on full close.
     ///
     /// Notes:
     /// - Fees are capped by available equity and the applicable residual-close buffer.
@@ -786,8 +784,7 @@ interface IPerp {
     /// conditions can still make the action revert.
     ///
     /// Requirements:
-    /// - The position must exist and be a maker; the requested removal must be nonzero and no larger than the
-    /// position.
+    /// - The position must exist and be a maker; the requested removal must be nonzero and no larger than the position.
     /// - The live liquidation gate must fail after deducting the nominal fee for the requested removal.
     /// - A partial liquidation must improve signed health at the pre-action mark.
     ///
@@ -803,12 +800,13 @@ interface IPerp {
     /// Notes:
     /// - Adds USDC in place without swapping or removing liquidity. Restoration uses full equity, unlike
     /// liquidation eligibility; meeting the floor can leave the position immediately liquidatable.
+    /// - The caller cannot set an expected position: a liquidation executed first can shrink it and its equity,
+    /// and this call still charges the full marginIn.
     ///
     /// Requirements:
     /// - The position must exist and be a maker; the deadline must not have passed.
     /// - The recipient must be nonzero, and margin input must fit int128 with sufficient caller allowance.
-    /// - Pre-action health must be below the live backstop ratio; restored health must meet the live liquidation
-    /// ratio.
+    /// - Pre-action health must be below the live backstop ratio; restored health must meet the live liquidation ratio.
     ///
     /// @param posId The position to backstop.
     /// @param marginIn The injected USDC margin, capped at type(int128).max.
@@ -840,8 +838,7 @@ interface IPerp {
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId);
 
     /// @notice Adjusts an existing taker position's exposure or margin.
-    /// @dev Emits {TakerAdjusted} or {TakerClosed}, with accounting events and an ownership-clear event on full
-    /// close.
+    /// @dev Emits {TakerAdjusted} or {TakerClosed}, with accounting events and an ownership-clear event on full close.
     ///
     /// Notes:
     /// - Settles pending funding and fees before applying the action. Full closes release remaining equity through
@@ -872,8 +869,7 @@ interface IPerp {
     /// conditions can still make the action revert.
     ///
     /// Requirements:
-    /// - The position must exist and be a taker; the requested removal must be nonzero and no larger than the
-    /// position.
+    /// - The position must exist and be a taker; the requested removal must be nonzero and no larger than the position.
     /// - The live liquidation gate must fail after deducting the nominal fee for the requested removal.
     /// - A partial liquidation must improve signed health at the pre-action mark.
     ///
@@ -889,12 +885,13 @@ interface IPerp {
     /// Notes:
     /// - Adds USDC in place without swapping or removing liquidity. Restoration uses full equity, unlike
     /// liquidation eligibility; meeting the floor can leave the position immediately liquidatable.
+    /// - The caller cannot set an expected position: a liquidation executed first can shrink it and its equity,
+    /// and this call still charges the full marginIn.
     ///
     /// Requirements:
     /// - The position must exist and be a taker; the deadline must not have passed.
     /// - The recipient must be nonzero, and margin input must fit int128 with sufficient caller allowance.
-    /// - Pre-action health must be below the live backstop ratio; restored health must meet the live liquidation
-    /// ratio.
+    /// - Pre-action health must be below the live backstop ratio; restored health must meet the live liquidation ratio.
     ///
     /// @param posId The position to backstop.
     /// @param marginIn The injected USDC margin, capped at type(int128).max.
@@ -958,8 +955,7 @@ interface IPerp {
     function collectCreatorFees(address recipient) external;
 
     /// @notice Lowers the accounted-TVL cap immediately.
-    /// @dev Emits {SetTvlCap}. A cap below current TVL blocks fresh ingress without forcing exits or changing
-    /// payouts.
+    /// @dev Emits {SetTvlCap}. A cap below current TVL blocks fresh ingress without forcing exits or changing payouts.
     ///
     /// Requirements:
     /// - The caller must be the market owner.

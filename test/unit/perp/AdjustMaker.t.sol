@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
-import { INT_Q96, MIN_OPENING_MARGIN, Q128, Q192, USDC } from "src/libraries/Constants.sol";
+import { INT_Q96, MIN_OPENING_MARGIN, POOL_MANAGER, Q128, Q192, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import {
     AdjustMakerParams,
@@ -284,6 +285,8 @@ contract AdjustMakerTest is Base {
         Capacity memory cap = perp.capacity();
         uint256 next = perp.nextPosId();
 
+        // A margin-only adjustment leaves the pool position untouched.
+        vm.expectCall(address(POOL_MANAGER), abi.encodeWithSelector(IPoolManager.unlock.selector), 0);
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(50e6, totalMarginBefore + 50e6);
         vm.expectEmit(address(perp));
@@ -638,8 +641,6 @@ contract AdjustMakerTest is Base {
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, total);
-        vm.expectEmit(address(perp));
         emit IPerp.MakerAdjusted(
             posIds.maker1,
             users.maker1,
@@ -724,8 +725,10 @@ contract AdjustMakerTest is Base {
         emit IPerp.TickDeleted(FLAT_TICK_LOWER);
         vm.expectEmit(address(perp));
         emit IPerp.TickDeleted(FLAT_TICK_UPPER);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(-equity.toInt128(), total - equity);
+        if (equity != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.MarginTransferred(-equity.toInt128(), total - equity);
+        }
         vm.expectEmit(address(perp));
         emit IPerp.MakerClosed(
             posId,
@@ -780,8 +783,6 @@ contract AdjustMakerTest is Base {
         expected.nextId = perp.nextPosId();
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected.physical);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, totalMarginBefore);
         vm.expectEmit(address(perp));
         emit IPerp.MakerAdjusted(
             posIds.maker1,

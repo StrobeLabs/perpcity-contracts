@@ -348,8 +348,6 @@ contract MoveMakerTest is Base {
         e.perpBalance = USDC.balanceOf(address(perp));
         e.solvency = perp.solvencyState();
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, e.solvency.totalMargin);
-        vm.expectEmit(address(perp));
         emit IPerp.TickDeleted(MAKER_1_TICK_LOWER);
         vm.expectEmit(address(perp));
         emit IPerp.TickDeleted(MAKER_1_TICK_UPPER);

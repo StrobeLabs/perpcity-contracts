@@ -41,8 +41,7 @@ library Errors {
     /// @notice Thrown when long taker exposure or a sell exceeds physical long-close depth.
     error LongCloseCapacityExceeded();
 
-    /// @notice Thrown when the action fails its applicable admission, repair, conversion, or restoration margin
-    /// gate.
+    /// @notice Thrown when the action fails its applicable admission, repair, conversion, or restoration margin gate.
     error MarginRatioTooLow();
 
     /// @notice Thrown when a margin input exceeds the signed transfer representation.

@@ -305,8 +305,10 @@ contract LiquidationShortfallTest is Base {
             vm.expectEmit(address(_perp));
             emit IPerp.BadDebtAccounted(e.deficit, e.covered, e.insurance - e.covered, uint128(e.deficit - e.covered));
         }
-        vm.expectEmit(address(_perp));
-        emit IPerp.MarginTransferred(-(e.payout).toInt128(), uint128(e.total - e.payout));
+        if (e.payout != 0) {
+            vm.expectEmit(address(_perp));
+            emit IPerp.MarginTransferred(-(e.payout).toInt128(), uint128(e.total - e.payout));
+        }
         vm.expectEmit(address(_perp));
         emit IPerp.TakerClosed(
             posId,
@@ -321,8 +323,10 @@ contract LiquidationShortfallTest is Base {
         );
         vm.expectEmit(address(_perp));
         emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, SIZE, e.reward);
-        vm.expectEmit(address(_perp));
-        emit IPerp.MarginTransferred(-(e.reward).toInt128(), uint128(e.total - e.payout - e.reward));
+        if (e.reward != 0) {
+            vm.expectEmit(address(_perp));
+            emit IPerp.MarginTransferred(-(e.reward).toInt128(), uint128(e.total - e.payout - e.reward));
+        }
         vm.expectEmit(address(_perp));
         emit IPerp.PositionOwnerUpdated(posId, e.owner, address(0));
         vm.prank(users.liquidator);
