@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import { StdStorage, stdStorage } from "forge-std/StdStorage.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
@@ -33,7 +32,6 @@ import { Base } from "./../../Base.sol";
 import { FlatMarginRatios, SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
 
 contract AdjustMakerTest is Base {
-    using stdStorage for StdStorage;
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
@@ -122,9 +120,16 @@ contract AdjustMakerTest is Base {
 
         AdjustMakerParams memory exitParams = adjustMakerParams(floorMakerId, 0, -FLOOR_MAKER_LIQUIDITY.toInt128());
 
-        vm.expectRevert(Errors.MarginTooLow.selector);
-        vm.prank(users.maker2);
-        perp.adjustMaker(exitParams);
+        for (uint256 i; i < 2; ++i) {
+            if (i != 0) perp.setPositionMargin(floorMakerId, 0);
+            PositionPreview memory preview = perp.previewPosition(floorMakerId);
+            assertLt(preview.settledMargin, MIN_OPENING_MARGIN.toInt256());
+            if (i != 0) assertLt(preview.settledMargin, 0);
+
+            vm.expectRevert(Errors.MarginTooLow.selector);
+            vm.prank(users.maker2);
+            perp.adjustMaker(exitParams);
+        }
     }
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenConversionBelowTakerInitial() public {
@@ -868,11 +873,7 @@ contract AdjustMakerTest is Base {
             // Set the quote credit and funding debt. The close removes liquidity through V4.
             int128 quoteBalance = (CLOSE_FUNDING_DEFICIT.toInt256() + equity).toInt128();
             pos.delta = toBalanceDelta(0, quoteBalance - quoteReturned.toInt128());
-            stdstore.target(address(perp))
-                .sig(perp.positions.selector)
-                .with_key(posId)
-                .depth(0)
-                .checked_write_int(BalanceDelta.unwrap(pos.delta));
+            perp.setPositionDelta(posId, pos.delta);
             Maker memory maker = perp.makerDetails(posId);
             maker.lastFundingCorrectionX128 -= (uint256(CLOSE_FUNDING_OWED) * Q128 / liquidity).toInt256();
             perp.setMaker(posId, maker);

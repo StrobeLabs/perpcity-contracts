@@ -68,6 +68,9 @@ interface IPerpMockExtension {
     /// @dev Overwrites the open interest.
     function setOpenInterest(OpenInterest calldata oi) external;
 
+    /// @dev Sets the perp and quote balances of a position.
+    function setPositionDelta(uint256 posId, BalanceDelta delta) external;
+
     /// @dev Sets the margin of a position and moves `totalMargin` by the same amount.
     function setPositionMargin(uint256 posId, uint128 margin) external;
 

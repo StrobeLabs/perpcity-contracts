@@ -147,9 +147,6 @@ library PerpMakerLogic {
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
 
-        // The quote balance can cover negative cash when the position closes.
-        if (maker.liquidity != 0 || pos.delta.amount0() != 0) pos.margin = settledMargin.toUint256().toUint128();
-
         PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta, delta.amount0()
         );
@@ -172,6 +169,7 @@ library PerpMakerLogic {
         PerpLogic.transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
+            pos.margin = settledMargin.toUint256().toUint128();
             (uint256 preVal, int256 prePnl) =
                 PerpLogic.valPnl(oldDelta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, oldLiquidity, snap.markPrice);
             (uint256 val, int256 pnl) =
@@ -210,7 +208,8 @@ library PerpMakerLogic {
             if (pos.delta.amount0() != 0) {
                 // Conversion opens taker exposure, so require the taker margin floor. A margin deposit
                 // in this call can top up a maker whose fees have eroded its collateral.
-                require(pos.margin >= MIN_OPENING_MARGIN, Errors.MarginTooLow());
+                require(settledMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
+                pos.margin = settledMargin.toUint256().toUint128();
                 // Keep both residual legs for taker valuation. Unrealized profit cannot fund admission.
                 (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
                 int256 takerAdmissionEquity = PerpLogic.admissionEquity(pos.margin.toInt256(), pnl);
