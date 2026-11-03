@@ -138,7 +138,7 @@ library PerpMakerLogic {
         int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
         Delta oldDelta = pos.delta;
 
-        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
+        int256 settledMargin = preSettledMargin + p.marginDelta;
         pos.delta = oldDelta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -165,10 +165,11 @@ library PerpMakerLogic {
             PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, false);
         }
 
-        require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
+        require(p.marginDelta >= 0 || settledMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
         PerpLogic.transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
+            pos.margin = settledMargin.toUint256().toUint128();
             (uint256 preVal, int256 prePnl) =
                 PerpLogic.valPnl(oldDelta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, oldLiquidity, snap.markPrice);
             (uint256 val, int256 pnl) =
@@ -207,7 +208,8 @@ library PerpMakerLogic {
             if (pos.delta.amount0() != 0) {
                 // Conversion opens taker exposure, so require the taker margin floor. A margin deposit
                 // in this call can top up a maker whose fees have eroded its collateral.
-                require(pos.margin >= MIN_OPENING_MARGIN, Errors.MarginTooLow());
+                require(settledMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
+                pos.margin = settledMargin.toUint256().toUint128();
                 // Keep both residual legs for taker valuation. Unrealized profit cannot fund admission.
                 (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
                 int256 takerAdmissionEquity = PerpLogic.admissionEquity(pos.margin.toInt256(), pnl);
@@ -233,7 +235,7 @@ library PerpMakerLogic {
                     MakerFunding(0, 0)
                 );
             } else {
-                int256 equity = pos.margin.toInt256() + pos.delta.amount1();
+                int256 equity = settledMargin + pos.delta.amount1();
                 require(equity >= 0, Errors.NegativeMargin());
                 PerpLogic.transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;

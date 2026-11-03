@@ -84,6 +84,11 @@ contract PerpMock is Perp, IPerpMockExtension {
         _s.oi = oi;
     }
 
+    /// @inheritdoc IPerpMockExtension
+    function setPositionDelta(uint256 posId, BalanceDelta delta) external {
+        _s.positions[posId].delta = delta;
+    }
+
     function setPositionMargin(uint256 posId, uint128 margin) external {
         _s.solvencyState.totalMargin = _s.solvencyState.totalMargin - _s.positions[posId].margin + margin;
         _s.positions[posId].margin = margin;
