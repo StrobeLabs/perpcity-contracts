@@ -157,6 +157,27 @@ contract LiquidationShortfallTest is Base {
         assertEq(perp.solvencyState().badDebt, 0);
     }
 
+    /// @dev The written-off remainder is never closed again, so no close reserve shields the owner's equity from
+    /// a nominal fee above it: the liquidator takes all of it.
+    function test_liquidateTaker_FullShort_WriteOffCapsFeeAtEquity() public {
+        perp = createPerpWithLiqFee(1e6);
+        uint256 shortId = _openBook(perp);
+        PositionPreview memory pv = perp.previewPosition(shortId);
+        assertTrue(pv.liquidatable);
+
+        int256 quoteBefore = perp.positions(shortId).delta.amount1();
+        uint256 ownerBefore = USDC.balanceOf(users.taker2);
+        uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        (SwapResult memory swap,) = _liquidateFull(perp, shortId);
+
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, 0);
+        assertEq(remainder, 1);
+        assertGt(equity, 0);
+        assertLt(uint256(equity), pv.nominalLiqFee, "the fee exceeds equity");
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore, uint256(equity), "fee is all equity");
+        assertEq(USDC.balanceOf(users.taker2), ownerBefore, "owner receives nothing");
+    }
+
     /// @dev Real depth parked beyond the band edge stays covered by the ledger, so it cannot block the write-off.
     function test_liquidateTaker_FullShort_WritesOff_DespiteLiquidityBeyondBand() public {
         uint256 shortId = _openBook(perp);
@@ -290,8 +311,8 @@ contract LiquidationShortfallTest is Base {
         e.position.delta = e.position.delta + e.swap.delta;
         (, int256 pnl) = perp.valPnl(e.position.delta, e.preview.markPrice);
         e.equity = e.preview.settledMargin - e.swap.totalFeeAmt + pnl;
-        e.reward = e.equity <= 0 ? 0 : e.preview.nominalLiqFee;
-        if (e.reward != 0) assertGt(e.equity, int256(e.reward + 1000), "solvent fixture clears the dust reserve");
+        // A full close reserves nothing for the written-off remainder, so equity alone caps the fee.
+        e.reward = e.equity <= 0 ? 0 : e.preview.nominalLiqFee.min(uint256(e.equity));
         e.deficit = e.equity < 0 ? uint256(-e.equity) : 0;
         e.insurance = e.fund.insurance + e.swap.insuranceFeeAmt + e.preview.pendingReserveUtil;
         e.covered = e.deficit < e.insurance ? e.deficit : e.insurance;

@@ -139,11 +139,15 @@ library PerpLogic {
             // price-impact anchor advances to the intermediate pool price.
             SwapResult memory closeSr = PerpAmmLogic.swap(s, poolId, -int256(oldPerpBalance), snap, false);
             closeQuote = closeSr.delta.amount1();
+            // Finalize the close leg's fee claims so the open leg's haircut does not count them as active collateral.
+            removeSwapFeesFromMargin(s, closeSr);
             (snap.tick, snap.sqrtAmmPrice,) = PerpAmmLogic.poolState(poolId);
             sr = PerpAmmLogic.swap(s, poolId, newPerpBalance, snap, false);
+            removeSwapFeesFromMargin(s, sr);
             sr = _addSwapResults(closeSr, sr);
         } else {
             sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
+            removeSwapFeesFromMargin(s, sr);
         }
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
@@ -155,7 +159,6 @@ library PerpLogic {
         uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
         int256 preSettledMargin = pos.margin.toInt256() - accruedFees;
         int256 netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;
-        removeSwapFeesFromMargin(s, sr);
         removeReserveFromMargin(s, reserveCredit);
 
         (uint256 preVal, int256 prePnl) = valPnl(pos.delta, snap.markPrice);

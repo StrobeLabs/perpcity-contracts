@@ -77,6 +77,28 @@ contract AdjustTakerTest is Base {
         uint256 perpBalance;
     }
 
+    struct FlipLeg {
+        uint256 nonInsurance;
+        uint256 haircut;
+        uint256 debtAfterHaircut;
+        uint256 debtAfter;
+        uint256 protocolCredit;
+        uint256 creatorCredit;
+        uint256 insuranceCredit;
+        uint256 claims;
+    }
+
+    struct FlipBadDebt {
+        SolvencyState solvency;
+        FeeFund fees;
+        FlipLeg closeLeg;
+        FlipLeg openLeg;
+        uint256 marginAfterFees;
+        uint256 reserve;
+        uint256 reserveRepay;
+        uint256 reserveCredit;
+    }
+
     // margin of the first half of the split open: enough for 0.4 perps, not for 0.8
     uint128 internal constant SPLIT_OPEN_MARGIN = 6e6;
 
@@ -364,6 +386,96 @@ contract AdjustTakerTest is Base {
         _assertBadDebtAdjustment(5e6, true);
     }
 
+    /// @dev A flip settles as two trades: the close leg's finalized fee claims leave totalMargin before the open leg
+    /// haircuts its creator and protocol fees against it.
+    function test_adjustTaker_WithBadDebt_FlipHaircutsOpenLegAfterCloseLegFees() public {
+        (IPerpMock highFeePerp, uint256 id,) = createHighFeePerpWithBadDebt();
+        int256 closeDelta = -int256(highFeePerp.positions(id).delta.amount0());
+        FlipBadDebt memory e;
+        e.solvency = highFeePerp.solvencyState();
+        e.fees = highFeePerp.feeFund();
+        e.reserve = highFeePerp.previewPosition(id).pendingReserveUtil;
+        AdjustTakerParams memory params = adjustTakerParams(id, 0, closeDelta);
+        params.maxTotalFee = type(uint256).max;
+
+        // The open leg starts from the pool a standalone close leaves.
+        SwapResult memory closeSwap = TakerActionExpected.swap(
+            highFeePerp,
+            closeDelta,
+            MAKER_1_TICK_LOWER,
+            MAKER_1_TICK_UPPER,
+            PROTOCOL_FEE,
+            HIGH_CREATOR_FEE,
+            INS_FEE,
+            LP_FEE
+        );
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(users.taker2);
+        highFeePerp.adjustTaker(params);
+        SwapResult memory openSwap = TakerActionExpected.swap(
+            highFeePerp,
+            closeDelta,
+            MAKER_1_TICK_LOWER,
+            MAKER_1_TICK_UPPER,
+            PROTOCOL_FEE,
+            HIGH_CREATOR_FEE,
+            INS_FEE,
+            LP_FEE
+        );
+        vm.revertToState(snapshot);
+
+        e.closeLeg = _flipLeg(closeSwap, e.solvency.totalMargin, e.solvency.badDebt);
+        e.openLeg = _flipLeg(openSwap, e.solvency.totalMargin - e.closeLeg.claims, e.closeLeg.debtAfter);
+        assertNotEq(
+            e.openLeg.haircut,
+            _flipLeg(openSwap, e.solvency.totalMargin, e.closeLeg.debtAfter).haircut,
+            "fixture distinguishes the claim base"
+        );
+        e.marginAfterFees = e.solvency.totalMargin - e.closeLeg.claims - e.openLeg.claims;
+        e.reserveRepay = e.reserve.min(e.openLeg.debtAfter);
+        e.reserveCredit = e.reserve - e.reserveRepay;
+
+        vm.expectEmit(address(highFeePerp));
+        emit IPerp.LossSocialized(e.closeLeg.nonInsurance, e.closeLeg.haircut, uint128(e.closeLeg.debtAfterHaircut));
+        vm.expectEmit(address(highFeePerp));
+        emit IPerp.SwapFeesRemovedFromMargin(e.closeLeg.claims, uint128(e.solvency.totalMargin - e.closeLeg.claims));
+        vm.expectEmit(address(highFeePerp));
+        emit IPerp.LossSocialized(e.openLeg.nonInsurance, e.openLeg.haircut, uint128(e.openLeg.debtAfterHaircut));
+        vm.expectEmit(address(highFeePerp));
+        emit IPerp.SwapFeesRemovedFromMargin(e.openLeg.claims, uint128(e.marginAfterFees));
+        if (e.reserve != 0) {
+            vm.expectEmit(address(highFeePerp));
+            emit IPerp.UtilizationReserveRealized(id, e.reserve, e.reserveRepay, e.reserveCredit);
+        }
+        if (e.reserveCredit != 0) {
+            vm.expectEmit(address(highFeePerp));
+            emit IPerp.UtilizationReserveRemovedFromMargin(
+                e.reserveCredit,
+                uint128(e.marginAfterFees - e.reserveCredit)
+            );
+        }
+        params.perpDelta = 2 * closeDelta;
+        vm.prank(users.taker2);
+        highFeePerp.adjustTaker(params);
+
+        assertEq(
+            highFeePerp.solvencyState(),
+            SolvencyState({
+                badDebt: (e.openLeg.debtAfter - e.reserveRepay).toUint128(),
+                totalMargin: (e.marginAfterFees - e.reserveCredit).toUint128()
+            })
+        );
+        assertEq(
+            highFeePerp.feeFund(),
+            FeeFund({
+                insurance: (e.fees.insurance + e.closeLeg.insuranceCredit + e.openLeg.insuranceCredit + e.reserveCredit)
+                .toUint80(),
+                creatorFees: (e.fees.creatorFees + e.closeLeg.creatorCredit + e.openLeg.creatorCredit).toUint80(),
+                protocolFees: (e.fees.protocolFees + e.closeLeg.protocolCredit + e.openLeg.protocolCredit).toUint80()
+            })
+        );
+    }
+
     function test_adjustTaker_PartialCloseBelowInitial() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
         ratios.setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
@@ -455,17 +567,6 @@ contract AdjustTakerTest is Base {
                 emit IPerp.TicksCrossed(tickBefore, tickAfter, perpDelta < 0);
             }
         }
-        if (perpDelta != 0) {
-            vm.expectEmit(address(perp));
-            emit IPerp.OpenInterestUpdated(e.oi);
-        } else {
-            vm.expectEmit(false, false, false, false, address(perp), 0);
-            emit IPerp.OpenInterestUpdated(e.oi);
-        }
-        if (e.reserve != 0) {
-            vm.expectEmit(address(perp));
-            emit IPerp.UtilizationReserveRealized(posId, e.reserve, 0, e.reserve);
-        }
         if (expected.feeFundFeeAmt != 0) {
             vm.expectEmit(address(perp));
             emit IPerp.SwapFeesRemovedFromMargin(
@@ -478,6 +579,17 @@ contract AdjustTakerTest is Base {
         } else {
             vm.expectEmit(false, false, false, false, address(perp), 0);
             emit IPerp.SwapFeesRemovedFromMargin(0, 0);
+        }
+        if (perpDelta != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.OpenInterestUpdated(e.oi);
+        } else {
+            vm.expectEmit(false, false, false, false, address(perp), 0);
+            emit IPerp.OpenInterestUpdated(e.oi);
+        }
+        if (e.reserve != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.UtilizationReserveRealized(posId, e.reserve, 0, e.reserve);
         }
         if (e.reserve != 0) {
             vm.expectEmit(address(perp));
@@ -616,6 +728,21 @@ contract AdjustTakerTest is Base {
         return amount.toUint256().toUint128();
     }
 
+    /// @dev One swap's fee-fund credit in `accrueSwapFees` order: creator and protocol fees take the bad-debt haircut
+    /// against `margin`, then the insurance fee repays the remaining debt.
+    function _flipLeg(SwapResult memory swap, uint256 margin, uint256 debt) internal pure returns (FlipLeg memory leg) {
+        leg.nonInsurance = swap.creatorFeeAmt + swap.protocolFeeAmt;
+        leg.haircut = leg.nonInsurance.fullMulDivUp(debt, margin + debt).min(debt);
+        leg.debtAfterHaircut = debt - leg.haircut;
+        uint256 insuranceRepay = swap.insuranceFeeAmt.min(leg.debtAfterHaircut);
+        leg.debtAfter = leg.debtAfterHaircut - insuranceRepay;
+        uint256 remaining = leg.nonInsurance - leg.haircut;
+        leg.protocolCredit = remaining.fullMulDiv(swap.protocolFeeAmt, leg.nonInsurance);
+        leg.creatorCredit = remaining - leg.protocolCredit;
+        leg.insuranceCredit = swap.insuranceFeeAmt - insuranceRepay;
+        leg.claims = remaining + leg.insuranceCredit;
+    }
+
     // Keep settlement and event expectations for close and resize paths together.
     // solhint-disable-next-line code-complexity
     function _assertBadDebtAdjustment(int128 marginDelta, bool close) internal {
@@ -656,12 +783,12 @@ contract AdjustTakerTest is Base {
         }
         vm.expectEmit(address(highFeePerp));
         emit IPerp.LossSocialized(e.nonInsurance, e.swapHaircut, e.solvency.badDebt - uint128(e.swapHaircut));
+        vm.expectEmit(address(highFeePerp));
+        emit IPerp.SwapFeesRemovedFromMargin(e.swap.feeFundFeeAmt, uint128(e.margin + e.reserveCredit));
         if (e.preview.pendingReserveUtil != 0) {
             vm.expectEmit(address(highFeePerp));
             emit IPerp.UtilizationReserveRealized(id, e.preview.pendingReserveUtil, e.reserveRepay, e.reserveCredit);
         }
-        vm.expectEmit(address(highFeePerp));
-        emit IPerp.SwapFeesRemovedFromMargin(e.swap.feeFundFeeAmt, uint128(e.margin + e.reserveCredit));
         if (e.reserveCredit != 0) {
             vm.expectEmit(address(highFeePerp));
             emit IPerp.UtilizationReserveRemovedFromMargin(e.reserveCredit, uint128(e.margin));
