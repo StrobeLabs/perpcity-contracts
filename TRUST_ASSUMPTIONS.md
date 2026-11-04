@@ -208,6 +208,10 @@ maxSwapFee = creatorFee
 - `Fees` accepts module fees up to `1e6 − MAX_PROTOCOL_FEE` in total, so its validation does not keep a configuration
   inside these bounds.
 
+The standard `Fees` module calculates the LP fee for each segment using its active liquidity and the AMM spot price and
+EMA sampled at the start of the swap. When a trade moves spot toward the EMA, splitting it into several swaps can lower
+the volatility surcharge on later swaps. PerpCity accepts that the same price path can pay different total LP fees.
+
 A configuration that satisfies sections 2.1, 2.2, and 2.4:
 
 ```text
