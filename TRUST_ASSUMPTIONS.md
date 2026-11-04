@@ -639,11 +639,14 @@ USDC back to `Perp`. The owner is the market's recovery agent.
 
 ### 4.13 A full close cannot also withdraw margin below the minimum
 
-`adjustTaker` and `adjustMaker` require the remaining margin to stay at or above `MIN_OPENING_MARGIN` whenever
-`marginDelta` is negative, and they check this before they know whether the call closes the position. A call that closes
-the position and also withdraws margin therefore reverts with `MarginTooLow` when less than `MIN_OPENING_MARGIN` would
-remain, even though the close pays out all remaining equity. Integrators should close with `marginDelta = 0`; the close
-pays out everything.
+`adjustTaker`, `adjustMaker`, and `moveMaker` enforce `MIN_OPENING_MARGIN` on existing positions when `marginDelta` is
+negative. When adding margin or leaving it unchanged, a position can stay below the minimum if it passes the action's
+health checks. Actions that increase risk must meet initial margin. Every `moveMaker` call must also meet initial
+margin.
+
+A close through `adjustTaker` or `adjustMaker` with a negative `marginDelta` must meet the same minimum. It reverts with
+`MarginTooLow` if too little margin would remain, even though closing pays out the equity. Integrators should close with
+`marginDelta = 0` to receive that payout.
 
 ### 4.14 A taker liquidation may fill at the adverse edge of the band
 
