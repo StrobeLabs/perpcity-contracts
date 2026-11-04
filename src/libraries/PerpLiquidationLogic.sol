@@ -65,9 +65,14 @@ library PerpLiquidationLogic {
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
+        int256 marginBeforeLiqFee = pos.margin.toInt256() + lpFees.toInt256() - funding;
+        int256 liqFeeAmt = markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
+        int256 equityBefore = marginBeforeLiqFee + pnlBefore;
+        (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
+        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
+
         Delta delta = PerpAmmLogic.modifyLiquidity(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
-        int256 marginBeforeLiqFee = pos.margin.toInt256() + lpFees.toInt256() - funding;
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
         PerpFundingLogic.changeLiquidity(
@@ -98,11 +103,6 @@ library PerpLiquidationLogic {
             PerpMakerLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
             (valAfter, pnlAfter) = (residualVal, residualPnl);
         }
-
-        int256 liqFeeAmt = markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
-        int256 equityBefore = marginBeforeLiqFee + pnlBefore;
-        (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
-        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
 
         // Cap the fee at the full-removal equity less the residual's taker liquidation buffer (rounded up).
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
