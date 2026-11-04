@@ -682,3 +682,14 @@ V4 rounding dust that no maker can withdraw. The amount the owner's payout loses
 claimant, and `claimSurplus` cannot recover it because it is accounted TVL. If the position's equity cannot cover the
 charge, the excess consumes insurance and then becomes bad debt (section 4.3). The remainder is bounded by the ledger's
 accumulated rounding, which grows with every swap step, so it can exceed a few atoms.
+
+### 4.16 Fragmented liquidity can exhaust collateral on a close
+
+`previewPosition` computes equity and health at the mark. V4 rounds base input up and quote output down in each segment
+of an exact-input long close. Fragmented liquidity can add about one perp atom of loss per crossed range, valued at the
+execution price. Fees and price impact add to this cost. A small position at a high price can meet initial margin and
+still lack enough collateral to close. A voluntary close then reverts with `NegativeEquity` and leaves the position
+open.
+
+Integrations should simulate the full close with rounding, fees and price impact. Warn the owner if the expected cost
+exceeds the available collateral. The owner may need to add USDC or wait for prices or liquidity to change.
