@@ -847,6 +847,9 @@ interface IPerp {
     /// position. Use zero margin delta to close and receive the residual payout.
     /// - A reduce-only adjustment may neither grow absolute exposure nor flip side.
     /// - Side flips close then reopen. Amount and fee limits cover both legs; fees round independently per leg.
+    /// - The caller cannot set an expected position: a partial liquidation executed first shrinks the closing leg, so
+    /// the same flip delta opens a larger opposite position. To flip without this risk, close reduce-only and open a
+    /// new position.
     /// - Quote folds realize selected losses into margin without changing equity; a later mark recovery does not
     /// undo them.
     ///
