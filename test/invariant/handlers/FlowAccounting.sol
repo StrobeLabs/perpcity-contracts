@@ -263,7 +263,8 @@ abstract contract FlowAccounting is Setup {
         // Production PriceImpact keys off the mark, so the zero spots match the band liquidateTaker reserved.
         Modules memory modules = perp.modules();
         uint256 reserve;
-        if (t.a0 != 0) {
+        // A full close, including a short whose unfilled remainder is written off at mark, reserves nothing.
+        if (!t.fullClose) {
             (uint256 sqrtMin, uint256 sqrtMax) = modules.priceImpact.sqrtPriceBounds(0, 0, 0, 0, f.preview.markPrice);
             reserve = logic.takerCloseReserve(
                 int128(t.a0), t.value, sqrtMin, sqrtMax, modules.fees.maxSwapFee() + MAX_PROTOCOL_FEE

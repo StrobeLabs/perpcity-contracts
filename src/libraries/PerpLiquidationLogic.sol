@@ -288,7 +288,7 @@ library PerpLiquidationLogic {
         // Equity cap only. The close reserve below reduces the payout, not this score.
         int256 healthEquityAfter = equityAfterSlice - PerpLogic.capLiqFee(nominalFee, equityAfterSlice).toInt256();
         uint256 reserve;
-        if (netDelta.amount0() != 0) {
+        if (!terminal) {
             (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
                 .sqrtPriceBounds(
                     snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice
