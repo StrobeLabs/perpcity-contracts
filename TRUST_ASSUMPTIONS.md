@@ -430,6 +430,11 @@ Each item below is a deliberate design choice. Reports that describe it as a bug
   liquidity at any price, so it guarantees that open interest can be filled somewhere in the pool, not that a close fits
   inside the band.
 - **Taker liquidations** revert with `PriceImpactTooHigh` when the forced close would leave the band.
+- **A corrective swap can exceed the transaction gas limit.** When the AMM price starts outside the normal band around
+  the mark, `PerpAmmLogic.swap` extends the nearer edge to that starting price. A trade toward the mark can cross the
+  gap and continue to the far edge of the band. V4 traverses the ticks and Perp processes them again for accounting. A
+  full short liquidation also scans the available liquidity before swapping. Operators should monitor the price gap and
+  the number of initialized ticks along the corrective path, using gas benchmarks to set alert thresholds.
 - **Partial taker liquidations** revert with `HealthNotImproved` when health is below the closing cost of the requested
   slice. Smaller slices carry less execution shortfall, but once health is below the charged swap-fee rate plus the
   liquidation fee no size passes (section 2.2).
