@@ -232,7 +232,7 @@ interface IPerp {
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     event MakerMoved(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int24 oldTickLower,
         int24 oldTickUpper,
@@ -369,7 +369,7 @@ interface IPerp {
     ///
     /// @param posId The position ID.
     /// @param amount The signed USDC-decimal amount added to margin and subtracted from the quote leg.
-    event QuoteFolded(uint256 posId, int256 amount);
+    event QuoteFolded(uint256 indexed posId, int256 amount);
 
     /// @notice Emitted when a taker adjustment leaves an open position.
     /// @dev sr.delta is the swap's change; fields after utilFees are post-action levels.
