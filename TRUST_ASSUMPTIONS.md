@@ -151,8 +151,8 @@ backstopRatio >= maxSwapFee
 
 `smallSliceShortfall` is the execution loss against the mark of the smallest liquidation keepers will submit, in the
 thinnest book the market is expected to run with. The premium keeps takeover profitable where the two ranges overlap: a
-backstopper who then closes keeps roughly `health − closing cost` of the position's value. Section 2.1 already puts the
-liquidation ratio above `maxSwapFee + liquidationFee`, so partial liquidations remain available just below it.
+backstopper who then closes keeps roughly `health − closing cost` of the position's value. Section 2.1 requires the
+liquidation ratio to exceed `maxSwapFee + liquidationFee`.
 
 ```text
 Thin book, swap fee 2.12%, liquidation fee 1%:
@@ -165,6 +165,12 @@ liq 6%, backstop 4%   health 2.5%–3.5%   backstop available
 ```
 
 Re-run this check whenever the backstop ratio decreases or any input to `maxSwapFee` or the liquidation fee increases.
+
+Even when a market meets this bound, accrued fees can leave a taker with negative settled cash while unrealised gains
+keep equity positive. A partial close by the owner or a liquidator reverts with `NegativeMargin` if it would leave cash
+negative. The price-impact band can block a full liquidation while equity remains above the backstop threshold. The
+owner can cover the cash shortfall with a USDC deposit if the TVL cap allows it and the position passes its health
+check.
 
 ### 2.3 Expected index range vs. the AMM price domain
 
@@ -207,6 +213,10 @@ maxSwapFee = creatorFee
   executes; lower ratios only after a fee reduction is in place.
 - `Fees` accepts module fees up to `1e6 − MAX_PROTOCOL_FEE` in total, so its validation does not keep a configuration
   inside these bounds.
+
+The standard `Fees` module prices each swap separately. It uses the starting AMM spot price and EMA for every segment,
+along with each segment's active liquidity. Splitting a trade toward the EMA can lower the volatility surcharge on later
+swaps, so a trader can pay less in LP fees for the same price path.
 
 A configuration that satisfies sections 2.1, 2.2, and 2.4:
 
@@ -420,6 +430,11 @@ Each item below is a deliberate design choice. Reports that describe it as a bug
   liquidity at any price, so it guarantees that open interest can be filled somewhere in the pool, not that a close fits
   inside the band.
 - **Taker liquidations** revert with `PriceImpactTooHigh` when the forced close would leave the band.
+- **Corrective swaps** can exceed the gas limit for a single transaction. If the AMM price starts outside the normal
+  band around the mark, `PerpAmmLogic.swap` lets a trade toward the mark cross the gap and reach the far edge of the
+  band. V4 crosses the ticks, and Perp visits them again to update fees and maker funding. A full short liquidation also
+  scans the available liquidity before the swap. Operators should use gas benchmarks to set alerts for the distance to
+  the band and the number of initialized ticks the swap would cross.
 - **Partial taker liquidations** revert with `HealthNotImproved` when health is below the closing cost of the requested
   slice. Smaller slices carry less execution shortfall, but once health is below the charged swap-fee rate plus the
   liquidation fee no size passes (section 2.2).
