@@ -152,7 +152,7 @@ backstopRatio >= maxSwapFee
 `smallSliceShortfall` is the execution loss against the mark of the smallest liquidation keepers will submit, in the
 thinnest book the market is expected to run with. The premium keeps takeover profitable where the two ranges overlap: a
 backstopper who then closes keeps roughly `health − closing cost` of the position's value. Section 2.1 already puts the
-liquidation ratio above `maxSwapFee + liquidationFee`, so partial liquidations remain available just below it.
+liquidation ratio above `maxSwapFee + liquidationFee`, so a taker just below that ratio can cover those fees.
 
 ```text
 Thin book, swap fee 2.12%, liquidation fee 1%:
@@ -165,6 +165,12 @@ liq 6%, backstop 4%   health 2.5%–3.5%   backstop available
 ```
 
 Re-run this check whenever the backstop ratio decreases or any input to `maxSwapFee` or the liquidation fee increases.
+
+Even when the ratios meet this bound, accrued fees can leave a taker with negative settled cash while unrealised gains
+keep its equity positive. A partial liquidation or an owner's partial reduction that leaves cash negative reverts with
+`NegativeMargin`. If a full liquidation would breach the price-impact band and equity is still above the backstop
+threshold, neither liquidation nor takeover can clear the position. The owner can add enough USDC to restore cash,
+subject to the TVL cap and the position's health check.
 
 ### 2.3 Expected index range vs. the AMM price domain
 
