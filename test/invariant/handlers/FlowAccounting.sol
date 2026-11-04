@@ -163,11 +163,15 @@ abstract contract FlowAccounting is Setup {
             // the open swap's quote stays on the position.
             int256 oldPerp = f.position.delta.amount0();
             int256 newPerp = oldPerp + d0;
-            int256 openQuote = f.selector == IPerp.adjustTaker.selector && oldPerp != 0 && newPerp != 0
-                && (oldPerp < 0) != (newPerp < 0)
-                ? int256(perp.positions(f.posId).delta.amount1())
-                : int256(0);
+            bool flip = f.selector == IPerp.adjustTaker.selector && oldPerp != 0 && newPerp != 0
+                && (oldPerp < 0) != (newPerp < 0);
+            int256 openQuote = flip ? int256(perp.positions(f.posId).delta.amount1()) : int256(0);
             (swapFees, feeMarginDebit) = _swapFees(f, _abs(d1 - openQuote));
+            if (flip) {
+                // The close leg's claims leave totalMargin before the open leg haircuts against it.
+                f.margin -= feeMarginDebit;
+                feeMarginDebit = 0;
+            }
             (uint256 openFees, uint256 openDebit) = _swapFees(f, _abs(openQuote));
             swapFees += openFees + _lpFee(f);
             feeMarginDebit += openDebit;
