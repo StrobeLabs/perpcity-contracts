@@ -111,7 +111,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param liquidityDelta The voluntary liquidity change; zero on liquidation, whose removal is in MakerLiquidated.
+    /// @param liquidityDelta The signed liquidity change, including liquidations.
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
@@ -163,7 +163,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param liquidityDelta The voluntary liquidity change; zero on liquidation, whose removal is in MakerLiquidated.
+    /// @param liquidityDelta The signed liquidity change, including liquidations.
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
@@ -190,7 +190,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param liquidityDelta The voluntary liquidity change; zero on liquidation, whose removal is in MakerLiquidated.
+    /// @param liquidityDelta The signed liquidity change, including liquidations.
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.

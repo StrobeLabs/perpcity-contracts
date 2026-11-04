@@ -121,7 +121,7 @@ library PerpLiquidationLogic {
                 posId,
                 owner,
                 0,
-                0,
+                -liquidityAmount.toInt128(),
                 funding,
                 lpFees,
                 pos.delta,
@@ -148,7 +148,7 @@ library PerpLiquidationLogic {
                 posId,
                 owner,
                 0,
-                0,
+                -liquidityAmount.toInt128(),
                 funding,
                 lpFees,
                 pos.delta,
@@ -163,7 +163,19 @@ library PerpLiquidationLogic {
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
-            emit IPerp.MakerClosed(posId, owner, 0, 0, funding, lpFees, pos.delta, 0, 0, 0, MakerFunding(0, 0));
+            emit IPerp.MakerClosed(
+                posId,
+                owner,
+                0,
+                -liquidityAmount.toInt128(),
+                funding,
+                lpFees,
+                pos.delta,
+                0,
+                0,
+                0,
+                MakerFunding(0, 0)
+            );
             delete s.positions[posId];
         }
         if (maker.liquidity == 0) delete s.makers[posId];

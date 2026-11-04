@@ -189,7 +189,7 @@ contract LiquidateMakerTest is Base {
             posIds.maker1,
             users.maker1,
             0,
-            0,
+            -maker.liquidity.toInt128(),
             preview.pendingFunding,
             preview.pendingLpFees,
             expectedDelta,
@@ -257,7 +257,7 @@ contract LiquidateMakerTest is Base {
             posIds.maker1,
             users.maker1,
             0,
-            0,
+            -maker.liquidity.toInt128(),
             beforePv.pendingFunding,
             beforePv.pendingLpFees,
             expectedDelta,
@@ -316,7 +316,7 @@ contract LiquidateMakerTest is Base {
             posIds.maker1,
             users.maker1,
             0,
-            0,
+            -maker.liquidity.toInt128(),
             preview.pendingFunding,
             preview.pendingLpFees,
             expectedDelta,
@@ -377,6 +377,7 @@ contract LiquidateMakerTest is Base {
         emit IPerp.PhysicalCapacityUpdated(_removalPhysical(perp, beforeMaker, removedLiquidity));
         _expectMakerAdjusted(
             preview,
+            -removedLiquidity.toInt128(),
             expectedDelta,
             expectedMargin,
             beforeMaker.liquidity - removedLiquidity,
@@ -608,7 +609,7 @@ contract LiquidateMakerTest is Base {
             posId,
             users.maker1,
             0,
-            0,
+            -maker.liquidity.toInt128(),
             preview.pendingFunding,
             preview.pendingLpFees,
             closingDelta,
@@ -805,7 +806,19 @@ contract LiquidateMakerTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.BadDebtAccounted(1, 0, feesBefore.insurance, before.badDebt + 1);
         vm.expectEmit(address(perp));
-        emit IPerp.MakerClosed(id, users.maker1, 0, 0, 0, 0, toBalanceDelta(0, -1), 0, 0, 0, MakerFunding(0, 0));
+        emit IPerp.MakerClosed(
+            id,
+            users.maker1,
+            0,
+            -FLAT_LIQUIDITY.toInt128(),
+            0,
+            0,
+            toBalanceDelta(0, -1),
+            0,
+            0,
+            0,
+            MakerFunding(0, 0)
+        );
         vm.expectEmit(address(perp));
         emit IPerp.MakerLiquidated(id, users.liquidationFeeRecipient, FLAT_LIQUIDITY, 0);
         vm.expectEmit(address(perp));
@@ -1033,10 +1046,9 @@ contract LiquidateMakerTest is Base {
         raw.shortCloseX64 = raw.shortCloseX64.zeroFloorSub(contribution.shortCloseX64);
     }
 
-    /// @dev Expects maker 1's `MakerAdjusted` from the default market for a liquidation, which supplies no margin or
-    /// liquidity delta and settles `preview`'s pending funding and LP fees.
     function _expectMakerAdjusted(
         PositionPreview memory preview,
+        int128 liquidityDelta,
         BalanceDelta delta,
         uint128 margin,
         uint128 liquidity,
@@ -1050,7 +1062,7 @@ contract LiquidateMakerTest is Base {
             posIds.maker1,
             users.maker1,
             0,
-            0,
+            liquidityDelta,
             preview.pendingFunding,
             preview.pendingLpFees,
             delta,
