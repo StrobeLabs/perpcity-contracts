@@ -207,6 +207,7 @@ library PerpMakerLogic {
                 maker.lastCumlFunding
             );
         } else {
+            // Callers require existing liquidity, so reaching zero means this call removed it all from the pool.
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
@@ -223,7 +224,7 @@ library PerpMakerLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
                 PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
-                PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+                PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
                 emit IPerp.OpenInterestUpdated(s.oi);
                 emit IPerp.MakerConverted(
                     p.posId,
@@ -243,7 +244,7 @@ library PerpMakerLogic {
                 require(equity >= 0, Errors.NegativeMargin());
                 PerpLogic.transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
-                PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+                PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
                 emit IPerp.MakerClosed(
                     p.posId,
                     owner,
