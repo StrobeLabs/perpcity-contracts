@@ -110,6 +110,16 @@ benchmark *args:
 benchmark-compare:
     node benchmark/scripts/compare.js
 
+# Report and check runtime and initcode sizes for deployable contracts and libraries under src/
+sizes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Cached builds can leave artifacts behind after contracts are renamed or removed.
+    artifacts="$(mktemp -d)"
+    trap 'rm -rf "$artifacts"' EXIT
+    forge build src --profile default --ast --no-cache --out "$artifacts" --skip 'test/**' --skip 'script/**'
+    node script/js/contract-sizes.js "$artifacts"
+
 # Compares current source only; verify the target implementation matches that source.
 # Does not check arbitrary deployed bytecode, fixed-slot state, or field semantics. Run explicitly; not a CI check.
 # Before upgrading markets: the Perp layout must only append to script/storage-layout/Perp.json (deployed layout)
