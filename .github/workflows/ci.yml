@@ -60,11 +60,15 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.10.0"
+          package-manager-cache: false
+
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
+
       - name: Check contract sizes against the EIP-170/EIP-3860 limits
-        # Glob-scoped to production sources: bare "--skip test" only excludes *.t.sol, so test HELPERS
-        # (invariant handlers, bases) would be counted against EIP-170 - a limit foundry itself relaxes
-        # when running tests.
-        run: forge build --sizes --skip 'test/**' --skip 'script/**'
+        run: just sizes
 
   unit:
     runs-on:

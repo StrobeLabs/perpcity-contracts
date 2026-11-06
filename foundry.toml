@@ -3,7 +3,7 @@
   evm_version = "prague"
   via_ir = true
   optimizer = true
-  optimizer_runs = 10_000
+  optimizer_runs = 16_000
   bytecode_hash = "none"
   cbor_metadata = false
 
@@ -11,7 +11,9 @@
   extra_output = ["storageLayout"]
 
   # Only src, scripts, mocks and the script tests compile with via_ir.
-  additional_compiler_profiles = [{ name = "legacy", via_ir = false, optimizer = false }]
+  additional_compiler_profiles = [
+    { name = "legacy", via_ir = false, optimizer = false },
+  ]
   compilation_restrictions = [
     { paths = "test/{Base.sol,fuzz/**,integration/**,invariant/**,utils/**}", via_ir = false },
     { paths = "test/unit/{accounting-token,fixtures,libraries,module-registry,modules,perp}/**", via_ir = false },
