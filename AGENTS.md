@@ -53,6 +53,7 @@ changes or the user explicitly asks.
 - Keep shared arithmetic, accounting and accrual assertions in their owning suites. Entry-point tests assert their own
   settlement, checkpoints, accounting, custody and events; utilization owns capacity geometry.
 - Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
+- Do not write tests for the invariant harness itself.
 - Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
   preserve revision stamps and follow the benchmark-specific formatting workflow.
 - Dependencies are pinned git submodules. Verify APIs against the checked-out revision; `ECHIDNA_PIN` in the `justfile`
