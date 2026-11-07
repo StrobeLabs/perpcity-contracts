@@ -99,7 +99,14 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         }
     }
 
-    function _adjustTakerPostconditions(bool success, bytes memory returnData, AdjustTakerParams memory p) internal {
+    function _adjustTakerPostconditions(
+        bool success,
+        bytes memory returnData,
+        AdjustTakerParams memory p,
+        int128 oldBase
+    )
+        internal
+    {
         _settleBandCheck(success);
         if (success) {
             _settleQuote(p.posId);
@@ -108,8 +115,30 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
-            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
+            _checkAllowedError(success, returnData, _adjustTakerAllowedErrors(oldBase, p.perpDelta));
         }
+    }
+
+    /// @dev When physical capacity covers open interest, a zero delta or a reduction that does not cross zero
+    /// cannot exhaust that capacity.
+    function _adjustTakerAllowedErrors(int128 oldBase, int256 delta) private pure returns (bytes4[] memory) {
+        bytes4[] memory allowed = _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector);
+        bool reduction = delta == 0 || (oldBase > 0 && delta < 0 && delta >= -int256(oldBase))
+            || (oldBase < 0 && delta > 0 && delta <= -int256(oldBase));
+        if (!reduction) return allowed;
+
+        uint256 count;
+        for (uint256 i; i < allowed.length; ++i) {
+            if (
+                allowed[i] != Errors.LongCloseCapacityExceeded.selector
+                    && allowed[i] != Errors.ShortCloseCapacityExceeded.selector
+            ) allowed[count++] = allowed[i];
+        }
+        bytes4[] memory filtered = new bytes4[](count);
+        for (uint256 i; i < count; ++i) {
+            filtered[i] = allowed[i];
+        }
+        return filtered;
     }
 
     function _liquidateTakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {

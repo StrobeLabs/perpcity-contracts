@@ -91,9 +91,10 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function adjustTaker(uint256 posSeed, int128 marginDeltaRaw, int256 perpDeltaRaw, bool reduceOnly) public {
         AdjustTakerParams memory p = _adjustTakerPreconditions(posSeed, marginDeltaRaw, perpDeltaRaw, reduceOnly);
         if (caller == address(0)) return;
+        int128 oldBase = perp.positions(p.posId).delta.amount0();
         if (p.perpDelta != 0) _armBandCheck();
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(IPerp.adjustTaker, (p)));
-        _adjustTakerPostconditions(success, rd, p);
+        _adjustTakerPostconditions(success, rd, p, oldBase);
     }
 
     function liquidateTaker(uint256 posSeed, uint256 recipientSeed, uint128 perpAmountRaw) public {

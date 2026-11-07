@@ -31,8 +31,9 @@
     - $`\sum`$ pending claims' currentAmount = totalReserved
     - usdc.balanceOf(controller) $`\ge`$ totalReserved
 
-11. Every handler revert carries a selector on that handler's allowlist (V4 `WrappedError` payloads are unwrapped before
-    the check)
+11. Every handler revert must use a selector on that handler's allowlist. The check unwraps V4 `WrappedError` payloads.
+    Zero-delta taker adjustments and reductions that do not cross zero must not return physical-capacity errors.
+    Increases and side flips keep the existing allowlist.
 
 12. Conservation of aggregated trading PnL
 
