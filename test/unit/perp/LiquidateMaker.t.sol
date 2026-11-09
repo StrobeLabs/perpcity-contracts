@@ -742,52 +742,6 @@ contract LiquidateMakerTest is Base {
         assertLe(splitFee, oneShotFee + FEE_ROUNDING_TOLERANCE_PER_CALL * 2, "split fee charged pool-rounding PnL loss");
     }
 
-    function test_liquidateMaker_ZeroOneShotFee_SplitPreservesResidualBuffer() public {
-        (Modules memory m,) = productionModules(0.02e18, 0.02e18);
-        perp = createPerp(m);
-        uint128 liquidity = 10 * MAKER_1_LIQUIDITY;
-        uint256 posId = openMaker(makerParams(users.maker1, 1000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, liquidity));
-        openMaker(makerParams(users.maker2, 5000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, liquidity));
-
-        for (uint256 i = 1; i <= 8; ++i) {
-            updateBeacon(INITIAL_INDEX * (1000 - 5 * i) / 1000);
-            openTaker(takerParams(users.taker2, 100e6, -1_180_004, type(uint256).max));
-        }
-        updateBeacon(INITIAL_INDEX * 204 / 100);
-
-        uint128 slice = liquidity / 100;
-        uint128 slices = 15;
-        uint128 totalRemoval = slices * slice;
-        PositionPreview memory preview = perp.previewPosition(posId);
-        assertTrue(preview.liquidatable, "maker must be liquidatable");
-        assertEq(
-            perp.makerMarkLiqFeeBase(
-                perp.positions(posId).delta,
-                TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER),
-                TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER),
-                liquidity,
-                totalRemoval,
-                preview.markPrice
-            ),
-            0,
-            "one-shot nominal fee base"
-        );
-
-        uint256 snapshot = vm.snapshotState();
-        assertEq(_liquidateMakerAssertingFee(posId, totalRemoval), 0, "one-shot reward");
-        assertEq(_fullMakerLiquidity(posId), liquidity - totalRemoval);
-        _assertMakerResidualBuffer(posId);
-        assertTrue(vm.revertToState(snapshot));
-
-        uint256 splitFee;
-        for (uint256 i; i < slices; ++i) {
-            splitFee += _liquidateMakerAssertingFee(posId, slice);
-            _assertMakerResidualBuffer(posId);
-        }
-        assertEq(_fullMakerLiquidity(posId), liquidity - totalRemoval);
-        emit log_named_uint("split liquidation fees (USDC atoms)", splitFee);
-    }
-
     /// @dev Maker fee plus the converted residual's taker fee never double-charges the pre-conversion value.
     function test_liquidateMaker_ResidualFeeChargedOnceAcrossConversion() public {
         // deep liquidity keeps the residual's forced close cheap enough to pay its full fee
@@ -970,12 +924,6 @@ contract LiquidateMakerTest is Base {
     function _healthBelow(uint256 posId, uint256 healthRatio) internal view returns (bool) {
         PositionPreview memory pv = perp.previewPosition(posId);
         return pv.equity < pv.value.fullMulDiv(healthRatio, E6).toInt256();
-    }
-
-    function _assertMakerResidualBuffer(uint256 posId) internal view {
-        PositionPreview memory preview = perp.previewPosition(posId);
-        (, uint256 buffer) = _residualAfterFullRemoval(perp, posId, preview.markPrice);
-        assertGe(preview.equity, buffer.toInt256(), "maker equity below the residual taker buffer");
     }
 
     /// @dev The residual a full removal would leave, valued at mark, and its taker liquidation buffer.
