@@ -167,7 +167,13 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         if (!_reconciles(shortClose, refShort, tolerance)) return false;
         // Directional bound: the ledger may only under-report long-close and over-report short-close depth.
         if (longClose > refLong + PHYS_RECON_BASE_TOLERANCE) return false;
-        return uint256(shortClose) + PHYS_RECON_BASE_TOLERANCE >= refShort;
+        if (uint256(shortClose) + PHYS_RECON_BASE_TOLERANCE < refShort) return false;
+
+        OpenInterest memory oi = perp.openInterest();
+        (uint256 unfilledLong,) = _unfilledClose(true, oi.long);
+        (uint256 unfilledShort, uint256 rounding) = _unfilledClose(false, oi.short);
+        uint256 ledgerExcess = shortClose > refShort ? shortClose - refShort : 0;
+        return unfilledLong == 0 && unfilledShort <= ledgerExcess + rounding;
     }
 
     /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's

@@ -104,7 +104,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _armBandCheck();
         (bool success, bytes memory rd) =
             _call(address(perp), abi.encodeCall(IPerp.liquidateTaker, (posId, feeRecipient, amount)));
-        _liquidateTakerPostconditions(success, rd, posId);
+        _liquidateTakerPostconditions(success, rd, posId, amount);
     }
 
     function backstopTaker(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw) public {
@@ -280,7 +280,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _snapshotFunding(takerId);
         (bool liqOk, bytes memory liqRd) =
             _call(address(perp), abi.encodeCall(IPerp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
-        _liquidateTakerPostconditions(liqOk, liqRd, takerId);
+        _liquidateTakerPostconditions(liqOk, liqRd, takerId, amount);
     }
 
     /// @dev Seeds a two-spacing range around the live tick so later taker actions cross initialized ticks
@@ -368,7 +368,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _armBandCheck();
         (bool ok, bytes memory rd) =
             _call(address(perp), abi.encodeCall(IPerp.liquidateTaker, (posId, feeRecipient, amount)));
-        _liquidateTakerPostconditions(ok, rd, posId);
+        _liquidateTakerPostconditions(ok, rd, posId, amount);
     }
 
     function _scenarioBackstopMaker(uint256 posId, address actor, address recipient) private {

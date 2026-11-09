@@ -115,17 +115,30 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
-            _checkAllowedError(success, returnData, _adjustTakerAllowedErrors(oldBase, p.perpDelta));
+            bool reduction = (oldBase > 0 && p.perpDelta < 0 && p.perpDelta >= -int256(oldBase))
+                || (oldBase < 0 && p.perpDelta > 0 && p.perpDelta <= -int256(oldBase));
+            bool noNewExposure = reduction || p.perpDelta == 0;
+            if (noNewExposure) _checkCloseFillFailure(returnData, p.perpDelta, false);
+            _checkAllowedError(success, returnData, _adjustTakerAllowedErrors(noNewExposure));
         }
+    }
+
+    function _checkCloseFillFailure(bytes memory returnData, int256 delta, bool terminal) private {
+        if (bytes4(_unwrapRevert(returnData)) != Errors.InsufficientLiquidityToFill.selector) return;
+        if (delta > 0 && !terminal) {
+            (, uint128 shortDepth) = perp.physicalCloseCapacity();
+            (uint256 unfilled,) = _unfilledClose(false, uint256(delta));
+            if (uint256(delta) <= shortDepth && unfilled != 0) return;
+        }
+        unexpectedRevert = true;
+        unexpectedRevertSelector = Errors.InsufficientLiquidityToFill.selector;
     }
 
     /// @dev When physical capacity covers open interest, a zero delta or a reduction that does not cross zero
     /// cannot exhaust that capacity.
-    function _adjustTakerAllowedErrors(int128 oldBase, int256 delta) private pure returns (bytes4[] memory) {
+    function _adjustTakerAllowedErrors(bool noNewExposure) private pure returns (bytes4[] memory) {
         bytes4[] memory allowed = _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector);
-        bool reduction = delta == 0 || (oldBase > 0 && delta < 0 && delta >= -int256(oldBase))
-            || (oldBase < 0 && delta > 0 && delta <= -int256(oldBase));
-        if (!reduction) return allowed;
+        if (!noNewExposure) return allowed;
 
         uint256 count;
         for (uint256 i; i < allowed.length; ++i) {
@@ -141,7 +154,14 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         return filtered;
     }
 
-    function _liquidateTakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
+    function _liquidateTakerPostconditions(
+        bool success,
+        bytes memory returnData,
+        uint256 posId,
+        uint128 amount
+    )
+        internal
+    {
         _settleBandCheck(success);
         if (success) {
             _settleQuote(posId);
@@ -149,6 +169,13 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             _syncAfterExit(posId);
             store.bumpSwap();
         } else {
+            int256 base = perp.positions(posId).delta.amount0();
+            uint256 size = uint256(base < 0 ? -base : base);
+            if (amount != 0 && amount <= size) {
+                _checkCloseFillFailure(
+                    returnData, base > 0 ? -int256(uint256(amount)) : int256(uint256(amount)), amount == size
+                );
+            }
             _checkAllowedError(
                 success,
                 returnData,

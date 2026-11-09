@@ -398,7 +398,8 @@ contract MoveMakerTest is Base {
         skip(1 hours);
         perp.touch();
         // The destination range starts later, giving its checkpoints a distinct history.
-        openMaker(makerParams(users.maker2, MAKER_2_MARGIN, NEW_TICK_LOWER, NEW_TICK_UPPER, MAKER_1_LIQUIDITY));
+        uint256 otherId =
+            openMaker(makerParams(users.maker2, MAKER_2_MARGIN, NEW_TICK_LOWER, NEW_TICK_UPPER, MAKER_1_LIQUIDITY));
         openTaker(takerParams(users.taker1, TAKER_1_MARGIN, 0.01e6));
         skip(1 hours);
         perp.touch();
@@ -451,6 +452,9 @@ contract MoveMakerTest is Base {
         e.fees = perp.feeFund();
         e.wallet = USDC.balanceOf(users.maker1);
         e.perpBalance = USDC.balanceOf(address(perp));
+        bytes memory otherBefore = abi.encode(
+            perp.positions(otherId), perp.makerDetails(otherId), perp.takerDetails(otherId), perp.positionOwner(otherId)
+        );
         vm.expectEmit(address(perp));
         emit IPerp.MakerMoved(
             posIds.maker1,
@@ -468,6 +472,16 @@ contract MoveMakerTest is Base {
         vm.prank(users.maker1);
         perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
 
+        assertEq(
+            abi.encode(
+                perp.positions(otherId),
+                perp.makerDetails(otherId),
+                perp.takerDetails(otherId),
+                perp.positionOwner(otherId)
+            ),
+            otherBefore,
+            "destination maker record changed"
+        );
         // Only the old range earns fees; the new range records its own existing history.
         assertEq(perp.positions(posIds.maker1), e.position);
         assertEq(perp.makerDetails(posIds.maker1), e.maker);

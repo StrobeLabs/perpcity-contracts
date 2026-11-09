@@ -8,7 +8,15 @@ import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
-import { USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE } from "src/libraries/Constants.sol";
+import {
+    USDC,
+    POOL_MANAGER,
+    E6,
+    Q96,
+    MAX_PROTOCOL_FEE,
+    MIN_SWAP_SQRT_PRICE,
+    MAX_SWAP_SQRT_PRICE
+} from "src/libraries/Constants.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -317,6 +325,32 @@ abstract contract FlowAccounting is Setup {
 
     function _payout(Flow memory f, uint256 amount) private {
         f.margin -= _haircut(f, amount);
+    }
+
+    /// @dev Returns unfilled base and the buy-side rounding allowance. Assumes zero native V4 fees.
+    function _unfilledClose(bool sell, uint256 amount) internal view returns (uint256 remaining, uint256 rounding) {
+        remaining = amount;
+        if (remaining == 0) return (0, 0);
+        (int24 tick, uint160 price,, uint128 liquidity) = perp.poolState();
+        uint160 limit = sell ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE;
+        while (price != limit) {
+            (int24 next, bool initialized) =
+                logic.nextInitializedTickWithinOneWord(perp.poolId(), tick, sell, BitmapCache(0, 0));
+            uint160 target = TickMath.getSqrtPriceAtTick(next);
+            if (sell ? target < limit : target > limit) target = limit;
+            uint256 base = SqrtPriceMath.getAmount0Delta(price, target, liquidity, sell);
+            if (base >= remaining) return (0, 0);
+            remaining -= base;
+            if (!sell && liquidity != 0 && price != target) ++rounding;
+            price = target;
+            if (price == limit) break;
+            if (initialized) {
+                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, perp.poolId(), next);
+                liquidity = uint128(uint256(int256(uint256(liquidity)) + (sell ? -int256(net) : int256(net))));
+            }
+            tick = sell ? next - 1 : next;
+        }
+        if (!sell) rounding += SqrtPriceMath.getAmount0Delta(limit, limit + 1, liquidity, true);
     }
 
     /// @dev Replay V4's quote segments, including empty bitmap-word boundaries, for the LP fee budget.
