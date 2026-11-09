@@ -102,8 +102,10 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             shortX64 += shortPart;
         }
         Capacity memory cap = perp.capacity();
-        return _reconciles(cap.long, longX64 >> 64, active.length + 1)
-            && _reconciles(cap.short, shortX64 >> 64, active.length + 1);
+        // Clipped square-root prices exceed 2^64, so each term loses less than two X64 units.
+        // Each reachable partition has fewer than 2^63 terms, so it loses less than one atom in total.
+        // After flooring, the two sums differ by at most one atom.
+        return _reconciles(cap.long, longX64 >> 64, 1) && _reconciles(cap.short, shortX64 >> 64, 1);
     }
 
     /// @dev Close-liquidity bound: each side's open interest never exceeds the perp the pool can

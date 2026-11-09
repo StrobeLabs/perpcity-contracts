@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { SolvencyState, FeeFund, SwapResult } from "src/libraries/Structs.sol";
 
 import { Base } from "../../Base.sol";
@@ -36,6 +37,21 @@ contract SwapFeeSolvencyTest is Base {
             protocolFees: PROTOCOL_FEES.toUint80()
         });
         assertEq(feeFund, expectedFees);
+    }
+
+    function test_accrueSwapFees_NoBadDebt_ExactMarginCoversFees() public {
+        _seed(0, uint128(NOMINAL_FEES));
+        perp.setProtocolFee(PROTOCOL_FEE_RATE);
+        SwapResult memory sr;
+        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
+            perp.accrueSwapFees(VOLUME, VOLUME * CREATOR_FEE_RATE, VOLUME * INSURANCE_FEE_RATE);
+        vm.expectEmit(address(perp));
+        emit IPerp.SwapFeesRemovedFromMargin(NOMINAL_FEES, 0);
+        perp.removeSwapFeesFromMargin(sr);
+
+        assertEq(sr.feeFundFeeAmt, NOMINAL_FEES);
+        assertEq(perp.feeFund(), FeeFund(INSURANCE_FEES.toUint80(), CREATOR_FEES.toUint80(), PROTOCOL_FEES.toUint80()));
+        assertEq(perp.solvencyState(), SolvencyState(0, 0));
     }
 
     function test_accrueSwapFees_BadDebt_DebitsOnlyLiveClaims() public {

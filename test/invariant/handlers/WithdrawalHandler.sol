@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { USDC } from "src/libraries/Constants.sol";
+import { ClaimStatus } from "src/libraries/Structs.sol";
 import { WithdrawalController } from "src/WithdrawalController.sol";
 import { PostconditionsWithdrawal } from "./postconditions/PostconditionsWithdrawal.sol";
 import { PreconditionsWithdrawal } from "./preconditions/PreconditionsWithdrawal.sol";
@@ -8,9 +11,17 @@ import { PreconditionsWithdrawal } from "./preconditions/PreconditionsWithdrawal
 abstract contract WithdrawalHandler is PreconditionsWithdrawal, PostconditionsWithdrawal {
     function release(uint256 claimSeed) public {
         uint256 claimId = _releasePreconditions(claimSeed);
+        bool mustSucceed;
+        {
+            (, uint128 currentAmount,, uint48 createdAt, ClaimStatus status, bool paused) = controller.claims(claimId);
+            mustSucceed = status == ClaimStatus.Pending && !paused && !controller.releasesPaused()
+                && block.timestamp >= uint256(createdAt) + uint256(controller.challengeWindow())
+                && controller.totalReserved() >= currentAmount
+                && SafeTransferLib.balanceOf(USDC, address(controller)) >= currentAmount;
+        }
         (bool success, bytes memory rd) =
             _call(address(controller), abi.encodeCall(WithdrawalController.release, (claimId)));
-        _releasePostconditions(success, rd);
+        _releasePostconditions(success, rd, mustSucceed);
     }
 
     function pauseReleases() public {

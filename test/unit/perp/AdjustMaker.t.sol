@@ -29,7 +29,10 @@ import {
     SolvencyState,
     Taker
 } from "src/libraries/Structs.sol";
+import { Pricing } from "src/modules/Pricing.sol";
 import { Base } from "./../../Base.sol";
+import { FlatFees } from "./../../mocks/Fees.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
 import { FlatMarginRatios, SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
 
 contract AdjustMakerTest is Base {
@@ -356,6 +359,50 @@ contract AdjustMakerTest is Base {
     function test_adjustMaker_AddLiquidity() public {
         // The smallest tested admissible addition: 300 is rejected by ZeroCapacity above.
         _checkLiquidityAdjustment(400);
+    }
+
+    function test_adjustMaker_AddLiquiditySettlesElapsedUtilizationBeforeResize() public {
+        Modules memory m = modules;
+        m.funding = new SettableFunding();
+        m.pricing = new Pricing(users.owner, 0);
+        m.fees = new FlatFees(0, 0, 0, 0.1e18, 0.1e18, 0);
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(0);
+        perp = createPerp(m);
+        openMaker1();
+        OpenMakerParams memory incumbent = maker1Params();
+        incumbent.holder = users.maker2;
+        uint256 incumbentId = openMaker(incumbent);
+        openTaker1();
+
+        uint256 initialEarnings = perp.previewPosition(incumbentId).pendingLpFees;
+        uint256 initialResizedEarnings = perp.previewPosition(posIds.maker1).pendingLpFees;
+        Capacity memory oldCapacity = perp.capacity();
+        (int24 tick,,,) = perp.poolState();
+        assertGt(tick, MAKER_1_TICK_LOWER);
+        assertLt(tick, MAKER_1_TICK_UPPER);
+        AdjustMakerParams memory params =
+            adjustMakerParams(posIds.maker1, int128(MAKER_1_MARGIN), int128(MAKER_1_LIQUIDITY));
+
+        skip(1 hours);
+        assertGt(perp.previewPosition(incumbentId).pendingLpFees, initialEarnings);
+        assertGt(perp.previewPosition(posIds.maker1).pendingLpFees, initialResizedEarnings);
+        uint256 snapshot = vm.snapshotState();
+
+        perp.touch();
+        vm.prank(users.maker1);
+        perp.adjustMaker(params);
+        uint256 touchedEarnings = perp.previewPosition(incumbentId).pendingLpFees;
+        Position memory touchedPosition = perp.positions(posIds.maker1);
+
+        assertTrue(vm.revertToState(snapshot));
+        vm.prank(users.maker1);
+        perp.adjustMaker(params);
+        assertEq(perp.makerDetails(posIds.maker1).liquidity, 2 * MAKER_1_LIQUIDITY);
+        assertGt(perp.capacity().long, oldCapacity.long);
+        assertGt(perp.capacity().short, oldCapacity.short);
+        assertEq(perp.previewPosition(incumbentId).pendingLpFees, touchedEarnings, "incumbent elapsed earnings");
+        assertEq(perp.positions(posIds.maker1), touchedPosition);
     }
 
     function test_adjustMaker_RemoveLiquidity() public {

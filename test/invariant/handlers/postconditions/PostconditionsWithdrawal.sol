@@ -23,8 +23,9 @@ abstract contract PostconditionsWithdrawal is PostconditionsBase {
         _checkAllowedError(success, returnData, _wcErrors());
     }
 
-    function _releasePostconditions(bool success, bytes memory returnData) internal {
+    function _releasePostconditions(bool success, bytes memory returnData, bool mustSucceed) internal {
         if (success) store.bumpRelease();
+        else if (mustSucceed) _checkAllowedError(false, returnData, new bytes4[](0));
         else _wcPostconditions(success, returnData);
     }
 

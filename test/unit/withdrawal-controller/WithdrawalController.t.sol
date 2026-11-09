@@ -142,6 +142,30 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.ClaimIsPaused.selector);
         vm.prank(users.taker1);
         controller.release(1);
+
+        Claim memory expected = _claim(1);
+        vm.prank(users.perpOwner);
+        controller.pauseReleases();
+        vm.prank(address(governor));
+        controller.unpauseReleases();
+        assertFalse(controller.releasesPaused());
+        assertEq(_claim(1), expected);
+        vm.expectRevert(Errors.ClaimIsPaused.selector);
+        vm.prank(users.taker1);
+        controller.release(1);
+
+        vm.prank(address(governor));
+        controller.unpauseClaim(1);
+        uint256 recipientBefore = USDC.balanceOf(users.taker1);
+        uint256 controllerBefore = USDC.balanceOf(address(controller));
+        vm.prank(users.taker1);
+        controller.release(1);
+        expected.paused = false;
+        expected.status = ClaimStatus.Completed;
+        assertEq(_claim(1), expected);
+        assertEq(USDC.balanceOf(users.taker1), recipientBefore + CLAIM_AMOUNT);
+        assertEq(USDC.balanceOf(address(controller)), controllerBefore - CLAIM_AMOUNT);
+        assertEq(controller.totalReserved(), 0);
     }
 
     function test_reduceClaim_Reverts_ClaimNotPaused() public {
@@ -413,13 +437,46 @@ contract WithdrawalControllerTest is Base {
     function test_reduceClaim_ToZeroCancels() public {
         _queueAllPayouts();
         _requestAsPerp(users.taker1, CLAIM_AMOUNT);
+        Claim memory first = _claim(1);
 
-        vm.startPrank(users.perpOwner);
-        controller.pauseClaim(1);
-        controller.reduceClaim(1, 0, bytes32(0));
-        vm.stopPrank();
+        skip(1);
+        _requestAsPerp(users.taker2, REDUCED_AMOUNT);
+        assertEq(_claim(1), first);
+        Claim memory sibling = _claim(2);
 
-        assertEq(uint8(_claim(1).status), uint8(ClaimStatus.Cancelled));
+        skip(1);
+        {
+            uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
+            uint256 controllerBefore = USDC.balanceOf(address(controller));
+            vm.startPrank(users.perpOwner);
+            controller.pauseClaim(1);
+            controller.reduceClaim(1, 0, bytes32(0));
+            vm.stopPrank();
+
+            assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + CLAIM_AMOUNT);
+            assertEq(USDC.balanceOf(address(controller)), controllerBefore - CLAIM_AMOUNT);
+        }
+        first.currentAmount = 0;
+        first.status = ClaimStatus.Cancelled;
+        first.paused = true;
+        assertEq(_claim(1), first);
+        assertEq(_claim(2), sibling);
+        assertEq(controller.nextClaimId(), 3);
+        assertEq(controller.totalReserved(), REDUCED_AMOUNT);
+
+        skip(1);
+        vm.expectEmit(address(controller));
+        emit IWithdrawalController.ClaimCreated(3, users.taker1, CLAIM_AMOUNT);
+        assertFalse(_requestAsPerp(users.taker1, CLAIM_AMOUNT));
+        assertEq(
+            _claim(3),
+            Claim(CLAIM_AMOUNT, CLAIM_AMOUNT, users.taker1, uint48(block.timestamp), ClaimStatus.Pending, false)
+        );
+        assertEq(_claim(1), first);
+        assertEq(_claim(2), sibling);
+        assertEq(controller.nextClaimId(), 4);
+        assertEq(controller.totalReserved(), uint256(REDUCED_AMOUNT) + CLAIM_AMOUNT);
+        assertEq(USDC.balanceOf(address(controller)), uint256(REDUCED_AMOUNT) + CLAIM_AMOUNT);
         skip(CHALLENGE_WINDOW);
         vm.expectRevert(Errors.ClaimNotPending.selector);
         vm.prank(users.taker1);
