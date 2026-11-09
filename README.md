@@ -77,6 +77,8 @@ are `just` recipes; run `just --list` and see the comments in the [`justfile`](.
 
 ## Security
 
+[Guardian audit report (November 2026)](./audit/2026-11-09-Guardian.pdf)
+
 Read [TRUST_ASSUMPTIONS.md](./TRUST_ASSUMPTIONS.md) before reviewing or reporting an issue. It lists the trusted roles,
 parameter constraints, and intended behaviors that are out of scope.
 
