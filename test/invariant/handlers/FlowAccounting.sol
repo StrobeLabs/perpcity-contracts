@@ -327,7 +327,7 @@ abstract contract FlowAccounting is Setup {
         f.margin -= _haircut(f, amount);
     }
 
-    /// @dev Returns unfilled base and the buy-side rounding allowance. Assumes zero native V4 fees.
+    /// @dev Returns the unfilled base amount and the rounding allowance for buys. Native V4 fees must be zero.
     function _unfilledClose(bool sell, uint256 amount) internal view returns (uint256 remaining, uint256 rounding) {
         remaining = amount;
         if (remaining == 0) return (0, 0);

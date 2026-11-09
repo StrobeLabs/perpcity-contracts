@@ -134,8 +134,8 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         unexpectedRevertSelector = Errors.InsufficientLiquidityToFill.selector;
     }
 
-    /// @dev When physical capacity covers open interest, a zero delta or a reduction that does not cross zero
-    /// cannot exhaust that capacity.
+    /// @dev A zero size change or a reduction that does not reverse the position cannot exhaust physical capacity.
+    /// This assumes physical capacity covers open interest.
     function _adjustTakerAllowedErrors(bool noNewExposure) private pure returns (bytes4[] memory) {
         bytes4[] memory allowed = _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector);
         if (!noNewExposure) return allowed;

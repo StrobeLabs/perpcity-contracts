@@ -15,8 +15,9 @@
    - one walking the pool's tick bitmap and `liquidityNet`; also pins the rounding direction, i.e. longClose $`\le`$
      derived, shortClose $`\ge`$ derived
 
-   The check also walks to both swap limits. All long open interest must fill. Any unfilled short open interest must fit
-   within the ledger's excess over geometric depth plus V4 step rounding and the gap at the upper limit.
+   The check also calculates how much open interest can close at each swap limit. All long open interest must fill. For
+   shorts, the allowed unfilled amount is the ledger's excess over geometric depth, plus V4 rounding at each step and
+   the gap of one in the encoded square root price at the upper limit.
 
 6. Margin ratios are read live from the module, so its active tuples stay ordered init $`\ge`$ liq $`\ge`$ backstop on
    both sides
@@ -35,10 +36,12 @@
     - usdc.balanceOf(controller) $`\ge`$ totalReserved
 
 11. Every handler revert must use a selector on that handler's allowlist. The check unwraps V4 `WrappedError` payloads.
-    Zero-delta taker adjustments and reductions that do not cross zero must not return physical-capacity errors.
-    Zero-delta taker adjustments, long reductions, and full short liquidations cannot return
-    `InsufficientLiquidityToFill`. Voluntary short reductions and partial short liquidations may return it when the
-    requested amount fits the ledger but exceeds executable depth. Price-band and equity errors are valid.
+    Taker adjustments that leave the position size unchanged or reduce it without reversing direction must not return
+    physical capacity errors.
+
+    Adjustments with no size change, long reductions and full short liquidations must not return
+    `InsufficientLiquidityToFill`. Voluntary short reductions and partial short liquidations may return this error when
+    the requested amount fits the ledger but exceeds executable depth. Price band and equity errors remain valid.
 
 12. Conservation of aggregated trading PnL
 
