@@ -41,21 +41,21 @@ contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
         MakerHistory memory history;
         uint256 timestamp = block.timestamp;
         uint256 lastSwapTimestamp = timestamp;
+        (, uint160 price,,) = perp.poolState();
         for (uint256 i; i < 8; ++i) {
             timestamp += bound(elapsed[i], 0, 6 hours);
             vm.warp(timestamp);
             int256 perpDelta = landOnTick[i] ? _replayLandingDelta(deltas[i] >= 0) : bound(deltas[i], -1e6, 1e6);
             perpDelta = _replayFillable(perpDelta);
             if (perpDelta == 0) continue;
-            (, uint160 beforePrice,,) = perp.poolState();
-            _recordFundingInterval(history, beforePrice, timestamp - lastSwapTimestamp);
+            _recordFundingInterval(history, price, timestamp - lastSwapTimestamp);
             replaySwap(perpDelta);
             lastSwapTimestamp = timestamp;
             (, uint160 afterPrice,,) = perp.poolState();
-            _recordSwapFees(history, beforePrice, afterPrice);
+            _recordSwapFees(history, price, afterPrice);
+            price = afterPrice;
             assertReplayInventory();
         }
-        (, uint160 price,,) = perp.poolState();
         _recordFundingInterval(history, price, timestamp - lastSwapTimestamp);
         for (uint256 i; i < replayMakers.length; ++i) {
             PositionPreview memory preview = perp.previewPosition(replayMakers[i]);
@@ -84,10 +84,8 @@ contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
         for (uint256 i; i < replayMakers.length; ++i) {
             uint160 lower = TickMath.getSqrtPriceAtTick(replayLowers[i]);
             uint160 upper = TickMath.getSqrtPriceAtTick(replayUppers[i]);
-            uint256 inventory;
-            if (price < upper) {
-                inventory = replayLiquidities[i] * (Q192 / (price < lower ? lower : price) - Q192 / upper);
-            }
+            uint256 clampedPrice = uint256(price).clamp(lower, upper);
+            uint256 inventory = replayLiquidities[i] * (Q192 / clampedPrice - Q192 / upper);
             aggregateExposure += int256(inventory);
             makerExposure[i] = int256(inventory) + int256(perp.positions(replayMakers[i]).delta.amount0()) * int256(Q96);
             liquidity += replayLiquidities[i];
@@ -103,44 +101,29 @@ contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
     /// edges to match V4 rounding.
     function _recordSwapFees(MakerHistory memory history, uint160 from, uint160 to) private view {
         bool buy = to > from;
-        uint160 low = buy ? from : to;
-        uint160 high = buy ? to : from;
+        if (!buy) (from, to) = (to, from);
         int24 firstTickInWord = (BOUNDARY_TICK / TICK_SPACING / 256) * 256 * TICK_SPACING;
         uint160 wordEdge = TickMath.getSqrtPriceAtTick(buy ? firstTickInWord - TICK_SPACING : firstTickInWord);
         for (uint256 i; i + 1 < replayTicks.length; ++i) {
-            uint160 lower = TickMath.getSqrtPriceAtTick(replayTicks[i]);
-            uint160 upper = TickMath.getSqrtPriceAtTick(replayTicks[i + 1]);
-            uint160 start = low > lower ? low : lower;
-            uint160 end = high < upper ? high : upper;
+            uint160 start = uint160(uint256(from).max(TickMath.getSqrtPriceAtTick(replayTicks[i])));
+            uint160 end = uint160(uint256(to).min(TickMath.getSqrtPriceAtTick(replayTicks[i + 1])));
             if (start >= end) continue;
-            if (start < wordEdge && wordEdge < end) {
-                _recordSegmentFees(history, i, start, wordEdge, buy);
-                start = wordEdge;
+            uint128 activeLiquidity;
+            bool[3] memory active;
+            for (uint256 j; j < replayMakers.length; ++j) {
+                active[j] = replayLowers[j] <= replayTicks[i] && replayUppers[j] >= replayTicks[i + 1];
+                if (active[j]) activeLiquidity += replayLiquidities[j];
             }
-            _recordSegmentFees(history, i, start, end, buy);
-        }
-    }
-
-    function _recordSegmentFees(
-        MakerHistory memory history,
-        uint256 i,
-        uint160 start,
-        uint160 end,
-        bool buy
-    )
-        private
-        view
-    {
-        uint128 activeLiquidity;
-        bool[3] memory active;
-        for (uint256 j; j < replayMakers.length; ++j) {
-            active[j] = replayLowers[j] <= replayTicks[i] && replayUppers[j] >= replayTicks[i + 1];
-            if (active[j]) activeLiquidity += replayLiquidities[j];
-        }
-        uint256 growth =
-            SqrtPriceMath.getAmount1Delta(start, end, activeLiquidity, buy).fullMulDiv(Q128, activeLiquidity);
-        for (uint256 j; j < replayMakers.length; ++j) {
-            if (active[j]) history.lpGrowthX128[j] += growth;
+            uint256 growth;
+            while (start < end) {
+                uint160 segmentEnd = start < wordEdge && wordEdge < end ? wordEdge : end;
+                uint256 volume = SqrtPriceMath.getAmount1Delta(start, segmentEnd, activeLiquidity, buy);
+                growth += volume.fullMulDiv(Q128, activeLiquidity);
+                start = segmentEnd;
+            }
+            for (uint256 j; j < replayMakers.length; ++j) {
+                if (active[j]) history.lpGrowthX128[j] += growth;
+            }
         }
     }
 

@@ -118,40 +118,29 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             bool reduction = (oldBase > 0 && p.perpDelta < 0 && p.perpDelta >= -int256(oldBase))
                 || (oldBase < 0 && p.perpDelta > 0 && p.perpDelta <= -int256(oldBase));
             bool noNewExposure = reduction || p.perpDelta == 0;
-            if (noNewExposure) _checkCloseFillFailure(returnData, p.perpDelta, false);
-            _checkAllowedError(success, returnData, _adjustTakerAllowedErrors(noNewExposure));
+            if (noNewExposure) _checkCloseFailure(returnData, p.perpDelta, false, true);
+            _checkAllowedError(false, returnData, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
         }
     }
 
-    function _checkCloseFillFailure(bytes memory returnData, int256 delta, bool terminal) private {
-        if (bytes4(_unwrapRevert(returnData)) != Errors.InsufficientLiquidityToFill.selector) return;
-        if (delta > 0 && !terminal) {
-            (, uint128 shortDepth) = perp.physicalCloseCapacity();
-            (uint256 unfilled,) = _unfilledClose(false, uint256(delta));
-            if (uint256(delta) <= shortDepth && unfilled != 0) return;
+    function _checkCloseFailure(bytes memory returnData, int256 delta, bool terminal, bool checkCapacity) private {
+        bytes4 selector = bytes4(_unwrapRevert(returnData));
+        if (selector == Errors.InsufficientLiquidityToFill.selector) {
+            if (delta > 0 && !terminal) {
+                (, uint128 shortDepth) = perp.physicalCloseCapacity();
+                (uint256 unfilled,) = _unfilledClose(false, uint256(delta));
+                if (uint256(delta) <= shortDepth && unfilled != 0) return;
+            }
+        } else {
+            // Reductions and zero deltas need no extra capacity when the ledger covers open interest.
+            if (!checkCapacity) return;
+            if (
+                selector != Errors.LongCloseCapacityExceeded.selector
+                    && selector != Errors.ShortCloseCapacityExceeded.selector
+            ) return;
         }
         unexpectedRevert = true;
-        unexpectedRevertSelector = Errors.InsufficientLiquidityToFill.selector;
-    }
-
-    /// @dev A zero size change or a reduction that does not reverse the position cannot exhaust physical capacity.
-    /// This assumes physical capacity covers open interest.
-    function _adjustTakerAllowedErrors(bool noNewExposure) private pure returns (bytes4[] memory) {
-        bytes4[] memory allowed = _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector);
-        if (!noNewExposure) return allowed;
-
-        uint256 count;
-        for (uint256 i; i < allowed.length; ++i) {
-            if (
-                allowed[i] != Errors.LongCloseCapacityExceeded.selector
-                    && allowed[i] != Errors.ShortCloseCapacityExceeded.selector
-            ) allowed[count++] = allowed[i];
-        }
-        bytes4[] memory filtered = new bytes4[](count);
-        for (uint256 i; i < count; ++i) {
-            filtered[i] = allowed[i];
-        }
-        return filtered;
+        unexpectedRevertSelector = selector;
     }
 
     function _liquidateTakerPostconditions(
@@ -172,8 +161,8 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             int256 base = perp.positions(posId).delta.amount0();
             uint256 size = uint256(base < 0 ? -base : base);
             if (amount != 0 && amount <= size) {
-                _checkCloseFillFailure(
-                    returnData, base > 0 ? -int256(uint256(amount)) : int256(uint256(amount)), amount == size
+                _checkCloseFailure(
+                    returnData, base > 0 ? -int256(uint256(amount)) : int256(uint256(amount)), amount == size, false
                 );
             }
             _checkAllowedError(

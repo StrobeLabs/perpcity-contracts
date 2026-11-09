@@ -445,17 +445,15 @@ contract WithdrawalControllerTest is Base {
         Claim memory sibling = _claim(2);
 
         skip(1);
-        {
-            uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
-            uint256 controllerBefore = USDC.balanceOf(address(controller));
-            vm.startPrank(users.perpOwner);
-            controller.pauseClaim(1);
-            controller.reduceClaim(1, 0, bytes32(0));
-            vm.stopPrank();
+        uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
+        uint256 controllerBefore = USDC.balanceOf(address(controller));
+        vm.startPrank(users.perpOwner);
+        controller.pauseClaim(1);
+        controller.reduceClaim(1, 0, bytes32(0));
+        vm.stopPrank();
 
-            assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + CLAIM_AMOUNT);
-            assertEq(USDC.balanceOf(address(controller)), controllerBefore - CLAIM_AMOUNT);
-        }
+        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + CLAIM_AMOUNT);
+        assertEq(USDC.balanceOf(address(controller)), controllerBefore - CLAIM_AMOUNT);
         first.currentAmount = 0;
         first.status = ClaimStatus.Cancelled;
         first.paused = true;
@@ -468,10 +466,7 @@ contract WithdrawalControllerTest is Base {
         vm.expectEmit(address(controller));
         emit IWithdrawalController.ClaimCreated(3, users.taker1, CLAIM_AMOUNT);
         assertFalse(_requestAsPerp(users.taker1, CLAIM_AMOUNT));
-        assertEq(
-            _claim(3),
-            Claim(CLAIM_AMOUNT, CLAIM_AMOUNT, users.taker1, uint48(block.timestamp), ClaimStatus.Pending, false)
-        );
+        assertPendingClaim(controller, 3, CLAIM_AMOUNT, users.taker1);
         assertEq(_claim(1), first);
         assertEq(_claim(2), sibling);
         assertEq(controller.nextClaimId(), 4);

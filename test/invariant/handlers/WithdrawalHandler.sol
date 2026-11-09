@@ -11,14 +11,11 @@ import { PreconditionsWithdrawal } from "./preconditions/PreconditionsWithdrawal
 abstract contract WithdrawalHandler is PreconditionsWithdrawal, PostconditionsWithdrawal {
     function release(uint256 claimSeed) public {
         uint256 claimId = _releasePreconditions(claimSeed);
-        bool mustSucceed;
-        {
-            (, uint128 currentAmount,, uint48 createdAt, ClaimStatus status, bool paused) = controller.claims(claimId);
-            mustSucceed = status == ClaimStatus.Pending && !paused && !controller.releasesPaused()
-                && block.timestamp >= uint256(createdAt) + uint256(controller.challengeWindow())
-                && controller.totalReserved() >= currentAmount
-                && SafeTransferLib.balanceOf(USDC, address(controller)) >= currentAmount;
-        }
+        (, uint128 currentAmount,, uint48 createdAt, ClaimStatus status, bool paused) = controller.claims(claimId);
+        bool mustSucceed = status == ClaimStatus.Pending && !paused && !controller.releasesPaused()
+            && block.timestamp >= uint256(createdAt) + uint256(controller.challengeWindow())
+            && controller.totalReserved() >= currentAmount
+            && SafeTransferLib.balanceOf(USDC, address(controller)) >= currentAmount;
         (bool success, bytes memory rd) =
             _call(address(controller), abi.encodeCall(WithdrawalController.release, (claimId)));
         _releasePostconditions(success, rd, mustSucceed);
