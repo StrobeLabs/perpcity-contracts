@@ -1,6 +1,6 @@
 {
   "name": "@strobelabs/perpcity-contracts",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "license": "GPL-3.0-or-later",
   "packageManager": "bun@1.4.2",
   "scripts": {
