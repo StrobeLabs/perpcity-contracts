@@ -6,7 +6,7 @@
       "name": "@strobelabs/perpcity-contracts",
       "dependencies": {
         "@openzeppelin/contracts": "5.7.0",
-        "@strobe/beacons": "git+ssh://git@github.com/StrobeLabs/beacons.git#6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b",
+        "@strobe/beacons": "git+ssh://git@github.com/StrobeLabs/beacons.git#f762da13438d086463f62bede9e248860f5a97b0",
         "@uniswap/v4-core": "1.0.2",
         "solady": "0.1.26",
       },
@@ -37,7 +37,7 @@
 
     "@solidity-parser/parser": ["@solidity-parser/parser@0.20.2", "", {}, "sha512-rbu0bzwNvMcwAjH86hiEAcOeRI2EeK8zCkHDrFykh/Al8mvJeFmjy3UrE7GYQjNwOgbGUUtCn5/k8CB8zIu7QA=="],
 
-    "@strobe/beacons": ["@strobe/beacons@git+ssh://git@github.com/StrobeLabs/beacons.git#6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b", { "dependencies": { "solady": "0.1.26" } }, "6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b"],
+    "@strobe/beacons": ["@strobe/beacons@git+ssh://git@github.com/StrobeLabs/beacons.git#f762da13438d086463f62bede9e248860f5a97b0", { "dependencies": { "solady": "0.1.26" } }, "f762da13438d086463f62bede9e248860f5a97b0"],
 
     "@szmarczak/http-timer": ["@szmarczak/http-timer@5.0.1", "", { "dependencies": { "defer-to-connect": "^2.0.1" } }, "sha512-+PmQX0PiAYPMeVYe237LJAYvOMYW1j2rH5YROyS3b4CTVJum34HfRvKvAzozHAQG0TnHNdUfY9nCeUyRAs//cw=="],
 
