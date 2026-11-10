@@ -5,7 +5,8 @@
     "": {
       "name": "@strobelabs/perpcity-contracts",
       "dependencies": {
-        "@strobe/beacons": "git+ssh://git@github.com/StrobeLabs/beacons.git#6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b",
+        "@openzeppelin/contracts": "5.7.0",
+        "@strobe/beacons": "git+ssh://git@github.com/StrobeLabs/beacons.git#f762da13438d086463f62bede9e248860f5a97b0",
         "@uniswap/v4-core": "1.0.2",
         "solady": "0.1.26",
       },
@@ -24,6 +25,8 @@
 
     "@humanwhocodes/momoa": ["@humanwhocodes/momoa@2.0.4", "", {}, "sha512-RE815I4arJFtt+FVeU1Tgp9/Xvecacji8w/V6XtXsWWH/wz/eNkNbhb+ny/+PlVZjV0rxQpRSQKNKE3lcktHEA=="],
 
+    "@openzeppelin/contracts": ["@openzeppelin/contracts@5.7.0", "", {}, "sha512-IL2AZpI+7THMzt1u6Cxmc1zLwVnudtUGvrqXQ/HnbLKfQ/8dIWMMQPDwPIjRQzNrlAo4cxZaCGRB/XvwPo9ILA=="],
+
     "@pnpm/config.env-replace": ["@pnpm/config.env-replace@1.1.0", "", {}, "sha512-htyl8TWnKL7K/ESFa1oW2UB5lVDxuF5DpM7tBi6Hu2LNL3mWkIzNLG6N4zoCUP1lCKNxWy/3iu8mS8MvToGd6w=="],
 
     "@pnpm/network.ca-file": ["@pnpm/network.ca-file@1.0.2", "", { "dependencies": { "graceful-fs": "4.2.10" } }, "sha512-YcPQ8a0jwYU9bTdJDpXjMi7Brhkr1mXsXrUJvjqM2mQDgkRiz8jFaQGOdaLxgjtUfQgZhKy/O3cG/YwmgKaxLA=="],
@@ -34,7 +37,7 @@
 
     "@solidity-parser/parser": ["@solidity-parser/parser@0.20.2", "", {}, "sha512-rbu0bzwNvMcwAjH86hiEAcOeRI2EeK8zCkHDrFykh/Al8mvJeFmjy3UrE7GYQjNwOgbGUUtCn5/k8CB8zIu7QA=="],
 
-    "@strobe/beacons": ["@strobe/beacons@git+ssh://git@github.com/StrobeLabs/beacons.git#6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b", { "dependencies": { "solady": "0.1.26" } }, "6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b"],
+    "@strobe/beacons": ["@strobe/beacons@git+ssh://git@github.com/StrobeLabs/beacons.git#f762da13438d086463f62bede9e248860f5a97b0", { "dependencies": { "solady": "0.1.26" } }, "f762da13438d086463f62bede9e248860f5a97b0"],
 
     "@szmarczak/http-timer": ["@szmarczak/http-timer@5.0.1", "", { "dependencies": { "defer-to-connect": "^2.0.1" } }, "sha512-+PmQX0PiAYPMeVYe237LJAYvOMYW1j2rH5YROyS3b4CTVJum34HfRvKvAzozHAQG0TnHNdUfY9nCeUyRAs//cw=="],
 

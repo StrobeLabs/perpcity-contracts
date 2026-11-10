@@ -20,7 +20,8 @@
     "url": "git+https://github.com/StrobeLabs/perpcity-contracts.git"
   },
   "dependencies": {
-    "@strobe/beacons": "git+ssh://git@github.com/StrobeLabs/beacons.git#6545b2b18f4df35c3bb2ed705ecfef41bbe6ac0b",
+    "@openzeppelin/contracts": "5.7.0",
+    "@strobe/beacons": "git+ssh://git@github.com/StrobeLabs/beacons.git#f762da13438d086463f62bede9e248860f5a97b0",
     "@uniswap/v4-core": "1.0.2",
     "solady": "0.1.26"
   }
