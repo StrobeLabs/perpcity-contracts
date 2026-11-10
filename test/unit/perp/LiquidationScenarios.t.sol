@@ -148,7 +148,7 @@ contract LiquidationScenariosTest is Base {
     function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_WideBand() public {
         (uint256 minutesToLiquidatable, int256 draggerPnl) = _dragMarkUntilLiquidatable(PRICE_IMPACT_BOUND, 0.09e18);
         assertLe(minutesToLiquidatable, 5);
-        assertEq(draggerPnl, 27_026_644, "dragging the mark pays without arbitrage");
+        assertEq(draggerPnl, 27_216_913, "dragging the mark pays without arbitrage");
     }
 
     function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_NarrowBand() public {
@@ -156,7 +156,7 @@ contract LiquidationScenariosTest is Base {
             _dragMarkUntilLiquidatable(PRODUCTION_PRICE_IMPACT_BOUND, 0.012e18);
         assertGt(minutesToLiquidatable, 5, "a narrow band slows the drag");
         assertLe(minutesToLiquidatable, 30);
-        assertEq(draggerPnl, 4_392_317, "dragging the mark pays without arbitrage");
+        assertEq(draggerPnl, 5_152_682, "dragging the mark pays without arbitrage");
     }
 
     // Helpers

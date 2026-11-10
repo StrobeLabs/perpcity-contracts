@@ -75,10 +75,11 @@ abstract contract Defaults is Test, SwapFeeUtils {
     uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
 
-    // production fee configuration (script/Deploy.s.sol): the dynamic one with a lower start fee, multiplier and
-    // liquidation fee
+    // production fee configuration (script/Deploy.s.sol): the dynamic one with a lower start fee, multiplier,
+    // pre-target utilization slope and liquidation fee
     uint24 internal constant PRODUCTION_LP_FEE = 0.005e6;
     uint24 internal constant PRODUCTION_MAX_FEE_MULTIPLIER = 1.5e6;
+    uint256 internal constant PRODUCTION_SLOPE_BEFORE_TARGET = 0.00125e18;
     uint24 internal constant PRODUCTION_LIQ_FEE = 0.005e6;
 
     // creator fee of the high-fee markets (5%)
@@ -449,7 +450,7 @@ abstract contract Defaults is Test, SwapFeeUtils {
                 PRODUCTION_LP_FEE, TARGET_LP_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, PRODUCTION_MAX_FEE_MULTIPLIER
             ),
             TARGET_UTILIZATION,
-            SLOPE_BEFORE_TARGET,
+            PRODUCTION_SLOPE_BEFORE_TARGET,
             SLOPE_AFTER_TARGET,
             PRODUCTION_LIQ_FEE
         );

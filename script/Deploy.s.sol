@@ -39,7 +39,7 @@ contract Deploy is BaseScript {
     uint24 internal constant LP_VOLATILITY_SCALER = 200_000;
     uint24 internal constant LP_MAX_FEE_MULTIPLIER = 1_500_000;
     uint256 internal constant TARGET_UTILIZATION = 0.8e18;
-    uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
+    uint256 internal constant SLOPE_BEFORE_TARGET = 0.00125e18;
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
     uint24 internal constant LIQ_FEE = 5000;
 
