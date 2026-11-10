@@ -593,7 +593,7 @@ Accepted consequences:
 
 - Takers on a side without in-band depth pay the maximum rate even when they cannot reduce, because every close would
   leave the band (section 4.1). `Fees` caps the curve at 100% of notional per day; the deployment script's curve reaches
-  10% per day, enough to consume a 10x position's margin in about a day.
+  9.1% per day, enough to consume a 10x position's margin in about a day.
 - In-band depth can disappear because makers withdraw or because the price moves away from their ranges. Physical close
   capacity counts liquidity at any price (section 4.1), so out-of-band liquidity lets in-band makers withdraw while
   takers are open. Below the price this is cheap: a range near `MIN_TICK` holding 5 USDC adds millions of perps of long
