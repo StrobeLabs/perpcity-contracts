@@ -26,7 +26,7 @@ contract SwapFeeSolvencyTest is Base {
 
     function test_accrueSwapFees_NoBadDebt_DebitsNominalFees() public {
         _seed(0, 1000e6);
-        SwapResult memory sr = _accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
+        SwapResult memory sr = _accrueAndRemove();
 
         assertEq(sr.feeFundFeeAmt, NOMINAL_FEES, "net equals nominal when no bad debt");
         assertEq(perp.solvencyState().totalMargin, 1000e6 - NOMINAL_FEES);
@@ -41,10 +41,7 @@ contract SwapFeeSolvencyTest is Base {
 
     function test_accrueSwapFees_NoBadDebt_ExactMarginCoversFees() public {
         _seed(0, uint128(NOMINAL_FEES));
-        perp.setProtocolFee(PROTOCOL_FEE_RATE);
-        SwapResult memory sr;
-        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            perp.accrueSwapFees(VOLUME, VOLUME * CREATOR_FEE_RATE, VOLUME * INSURANCE_FEE_RATE);
+        SwapResult memory sr = _accrueFees();
         vm.expectEmit(address(perp));
         emit IPerp.SwapFeesRemovedFromMargin(NOMINAL_FEES, 0);
         perp.removeSwapFeesFromMargin(sr);
@@ -56,7 +53,7 @@ contract SwapFeeSolvencyTest is Base {
 
     function test_accrueSwapFees_BadDebt_DebitsOnlyLiveClaims() public {
         _seed(50e6, 100e6); // debt/(margin+debt) = 1/3, so a third of non-insurance fees are diverted
-        SwapResult memory sr = _accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
+        SwapResult memory sr = _accrueAndRemove();
 
         // protocol+creator (3e5): a third socialized to debt, remainder credited pro rata;
         // insurance (3e5): fully consumed by debt repayment
@@ -77,7 +74,7 @@ contract SwapFeeSolvencyTest is Base {
     /// haircuts round to zero.
     function test_removeSwapFeesFromMargin_NoWrapWhenFeesFullyRepayDebt() public {
         _seed(1e12, 1000); // debt >= margin, margin far below nominal fees
-        SwapResult memory sr = _accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
+        SwapResult memory sr = _accrueAndRemove();
 
         assertEq(sr.feeFundFeeAmt, 0, "all fees diverted to bad debt");
         SolvencyState memory solvency = perp.solvencyState();
@@ -92,19 +89,14 @@ contract SwapFeeSolvencyTest is Base {
         perp.setSolvencyState(SolvencyState(badDebt, totalMargin));
     }
 
-    /// @dev Accrues the fees on `volume` and removes them from margin, as a swap does.
-    function _accrueAndRemove(
-        uint256 volume,
-        uint256 protocolFee,
-        uint24 creatorFee,
-        uint24 insuranceFee
-    )
-        internal
-        returns (SwapResult memory sr)
-    {
-        perp.setProtocolFee(protocolFee);
-        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            perp.accrueSwapFees(volume, volume * creatorFee, volume * insuranceFee);
+    function _accrueAndRemove() private returns (SwapResult memory sr) {
+        sr = _accrueFees();
         perp.removeSwapFeesFromMargin(sr);
+    }
+
+    function _accrueFees() private returns (SwapResult memory sr) {
+        perp.setProtocolFee(PROTOCOL_FEE_RATE);
+        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
+            perp.accrueSwapFees(VOLUME, VOLUME * CREATOR_FEE_RATE, VOLUME * INSURANCE_FEE_RATE);
     }
 }

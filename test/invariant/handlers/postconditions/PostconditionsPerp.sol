@@ -99,14 +99,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         }
     }
 
-    function _adjustTakerPostconditions(
-        bool success,
-        bytes memory returnData,
-        AdjustTakerParams memory p,
-        int128 oldBase
-    )
-        internal
-    {
+    function _adjustTakerPostconditions(bool success, bytes memory returnData, AdjustTakerParams memory p) internal {
         _settleBandCheck(success);
         if (success) {
             _settleQuote(p.posId);
@@ -115,16 +108,16 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
-            bool reduction = (oldBase > 0 && p.perpDelta < 0 && p.perpDelta >= -int256(oldBase))
-                || (oldBase < 0 && p.perpDelta > 0 && p.perpDelta <= -int256(oldBase));
-            bool noNewExposure = reduction || p.perpDelta == 0;
-            if (noNewExposure) _checkCloseFailure(returnData, p.perpDelta, false, true);
-            _checkAllowedError(false, returnData, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
+            int256 base = perp.positions(p.posId).delta.amount0();
+            bytes memory reason = _unwrapRevert(returnData);
+            bool reduction = (base > 0 && p.perpDelta < 0 && p.perpDelta >= -base)
+                || (base < 0 && p.perpDelta > 0 && p.perpDelta <= -base);
+            if (reduction || p.perpDelta == 0) _checkCloseFailure(bytes4(reason), p.perpDelta, false, true);
+            _checkUnwrappedError(reason, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
         }
     }
 
-    function _checkCloseFailure(bytes memory returnData, int256 delta, bool terminal, bool checkCapacity) private {
-        bytes4 selector = bytes4(_unwrapRevert(returnData));
+    function _checkCloseFailure(bytes4 selector, int256 delta, bool terminal, bool checkCapacity) private {
         if (selector == Errors.InsufficientLiquidityToFill.selector) {
             if (delta > 0 && !terminal) {
                 (, uint128 shortDepth) = perp.physicalCloseCapacity();
@@ -159,15 +152,14 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.bumpSwap();
         } else {
             int256 base = perp.positions(posId).delta.amount0();
+            bytes memory reason = _unwrapRevert(returnData);
             uint256 size = uint256(base < 0 ? -base : base);
             if (amount != 0 && amount <= size) {
-                _checkCloseFailure(
-                    returnData, base > 0 ? -int256(uint256(amount)) : int256(uint256(amount)), amount == size, false
-                );
+                int256 closeDelta = base > 0 ? -int256(uint256(amount)) : int256(uint256(amount));
+                _checkCloseFailure(bytes4(reason), closeDelta, amount == size, false);
             }
-            _checkAllowedError(
-                success,
-                returnData,
+            _checkUnwrappedError(
+                reason,
                 _withExtras(_perpWriteErrors(), Errors.NotLiquidatable.selector, Errors.HealthNotImproved.selector)
             );
         }

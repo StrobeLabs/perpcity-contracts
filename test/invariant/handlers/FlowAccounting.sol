@@ -344,17 +344,13 @@ abstract contract FlowAccounting is Setup {
             if (!sell && liquidity != 0 && price != target) ++rounding;
             price = target;
             if (price == limit) break;
-            if (initialized) {
-                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, perp.poolId(), next);
-                liquidity = uint128(uint256(int256(uint256(liquidity)) + (sell ? -int256(net) : int256(net))));
-            }
-            tick = sell ? next - 1 : next;
+            (tick, liquidity) = _crossTick(next, initialized, sell, liquidity);
         }
         if (!sell) rounding += SqrtPriceMath.getAmount0Delta(limit, limit + 1, liquidity, true);
     }
 
-    /// @dev Replay V4's quote segments, including empty bitmap-word boundaries, for the LP fee budget.
-    /// Each segment quotes its own LP rate from the liquidity active before any tick-cross update.
+    /// @dev Calculate LP fees for each V4 swap step, including empty bitmap-word boundaries.
+    /// Each step uses the liquidity before crossing the tick.
     function _lpFee(Flow memory f) private view returns (uint256 fee) {
         (int24 endTick, uint160 endSqrt,,) = perp.poolState();
         int24 tick = f.tick;
@@ -369,13 +365,27 @@ abstract contract FlowAccounting is Setup {
             (,, uint24 rate) = perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
             fee += SqrtPriceMath.getAmount1Delta(startSqrt, sqrt, liquidity, !sell).fullMulDivUp(rate, E6);
             if (last) break;
-            if (initialized) {
-                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, perp.poolId(), next);
-                liquidity = uint128(uint256(int256(uint256(liquidity)) + (sell ? -int256(net) : int256(net))));
-            }
+            (tick, liquidity) = _crossTick(next, initialized, sell, liquidity);
             startSqrt = sqrt;
-            tick = sell ? next - 1 : next;
         }
+    }
+
+    function _crossTick(
+        int24 next,
+        bool initialized,
+        bool sell,
+        uint128 liquidity
+    )
+        private
+        view
+        returns (int24, uint128)
+    {
+        if (initialized) {
+            (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, perp.poolId(), next);
+            int256 liquidityDelta = sell ? -int256(liquidityNet) : int256(liquidityNet);
+            liquidity = uint128(uint256(int256(uint256(liquidity)) + liquidityDelta));
+        }
+        return (sell ? next - 1 : next, liquidity);
     }
 
     function _abs(int256 value) private pure returns (uint256) {

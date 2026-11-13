@@ -14,17 +14,20 @@ abstract contract PostconditionsBase is HandlerBase {
 
     function _checkAllowedError(bool success, bytes memory returnData, bytes4[] memory allowed) internal {
         if (success) return;
-        bytes memory inner = _unwrapRevert(returnData);
-        if (inner.length < 4) {
+        _checkUnwrappedError(_unwrapRevert(returnData), allowed);
+    }
+
+    function _checkUnwrappedError(bytes memory reason, bytes4[] memory allowed) internal {
+        if (reason.length < 4) {
             unexpectedRevert = true;
             return;
         }
-        bytes4 sel = bytes4(inner);
+        bytes4 selector = bytes4(reason);
         for (uint256 i = 0; i < allowed.length; i++) {
-            if (sel == allowed[i]) return;
+            if (selector == allowed[i]) return;
         }
         unexpectedRevert = true;
-        unexpectedRevertSelector = sel;
+        unexpectedRevertSelector = selector;
     }
 
     /// @dev PoolManager wraps unlock-callback failures as `WrappedError(target, selector, reason, details)`.
