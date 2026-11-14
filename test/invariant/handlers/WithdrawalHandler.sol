@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { ClaimStatus } from "src/libraries/Structs.sol";
 import { WithdrawalController } from "src/WithdrawalController.sol";
 import { PostconditionsWithdrawal } from "./postconditions/PostconditionsWithdrawal.sol";
 import { PreconditionsWithdrawal } from "./preconditions/PreconditionsWithdrawal.sol";
@@ -8,9 +9,12 @@ import { PreconditionsWithdrawal } from "./preconditions/PreconditionsWithdrawal
 abstract contract WithdrawalHandler is PreconditionsWithdrawal, PostconditionsWithdrawal {
     function release(uint256 claimSeed) public {
         uint256 claimId = _releasePreconditions(claimSeed);
+        (,,, uint48 createdAt, ClaimStatus status, bool paused) = controller.claims(claimId);
+        bool mustSucceed = status == ClaimStatus.Pending && !paused && !controller.releasesPaused()
+            && block.timestamp >= uint256(createdAt) + uint256(controller.challengeWindow());
         (bool success, bytes memory rd) =
             _call(address(controller), abi.encodeCall(WithdrawalController.release, (claimId)));
-        _releasePostconditions(success, rd);
+        _releasePostconditions(success, rd, mustSucceed);
     }
 
     function pauseReleases() public {

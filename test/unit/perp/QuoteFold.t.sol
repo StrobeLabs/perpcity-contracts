@@ -283,6 +283,30 @@ contract QuoteFoldTest is Base {
         _assertMinMarginDelta(perp, users.taker1, posId, cash, SIZE);
     }
 
+    function test_adjustTaker_Increase_FoldsFillLossAfterProfitableReduction() public {
+        uint256 posId = openTaker(takerParams(users.taker1, 80e6, SIZE));
+        updateBeacon(INITIAL_INDEX * 106 / 100);
+        _movePool(perp, INITIAL_INDEX * 1075 / 1000);
+        _adjust(perp, users.taker1, posId, 0, -SIZE * 99 / 100);
+
+        Position memory before = perp.positions(posId);
+        assertGt(before.delta.amount0(), 0, "long remains open");
+        assertGt(before.delta.amount1(), 0, "partial reduction leaves positive quote");
+
+        uint256 mark = perp.previewPosition(posId).markPrice;
+        SwapResult memory fill = _swapExpected(perp, SIZE);
+        int256 fillPnl = int256(fill.delta.amount0()) * int256(mark) / int256(Q96) + fill.delta.amount1();
+        assertLt(fillPnl, 0, "increase fills above the mark");
+        vm.expectEmit(address(perp));
+        emit IPerp.QuoteFolded(posId, fillPnl);
+        _adjust(perp, users.taker1, posId, 0, SIZE);
+
+        Position memory after_ = perp.positions(posId);
+        assertEq(after_.delta.amount0(), before.delta.amount0() + fill.delta.amount0());
+        assertEq(after_.delta.amount1(), int256(before.delta.amount1()) + fill.delta.amount1() - fillPnl);
+        assertEq(int256(uint256(after_.margin)), int256(uint256(before.margin)) + fillPnl);
+    }
+
     /// @dev Nothing to hide, nothing folds: an add whose fill and existing leg both gain or both lose at the mark.
     function test_adjustTaker_NoFoldWithoutOffsettingLegs() public {
         uint256 posId = openTaker(takerParams(users.taker1, 200e6, SIZE, type(uint256).max));

@@ -102,8 +102,10 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             shortX64 += shortPart;
         }
         Capacity memory cap = perp.capacity();
-        return _reconciles(cap.long, longX64 >> 64, active.length + 1)
-            && _reconciles(cap.short, shortX64 >> 64, active.length + 1);
+        // Clipped square-root prices exceed 2^64, so each term loses less than two X64 units.
+        // Each reachable partition has fewer than 2^63 terms, so it loses less than one atom in total.
+        // After flooring, the two sums differ by at most one atom.
+        return _reconciles(cap.long, longX64 >> 64, 1) && _reconciles(cap.short, shortX64 >> 64, 1);
     }
 
     /// @dev Close-liquidity bound: each side's open interest never exceeds the perp the pool can
@@ -167,7 +169,13 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         if (!_reconciles(shortClose, refShort, tolerance)) return false;
         // Directional bound: the ledger may only under-report long-close and over-report short-close depth.
         if (longClose > refLong + PHYS_RECON_BASE_TOLERANCE) return false;
-        return uint256(shortClose) + PHYS_RECON_BASE_TOLERANCE >= refShort;
+        if (uint256(shortClose) + PHYS_RECON_BASE_TOLERANCE < refShort) return false;
+
+        OpenInterest memory oi = perp.openInterest();
+        (uint256 unfilledLong,) = _unfilledClose(true, oi.long);
+        (uint256 unfilledShort, uint256 rounding) = _unfilledClose(false, oi.short);
+        uint256 ledgerExcess = shortClose > refShort ? shortClose - refShort : 0;
+        return unfilledLong == 0 && unfilledShort <= ledgerExcess + rounding;
     }
 
     /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's

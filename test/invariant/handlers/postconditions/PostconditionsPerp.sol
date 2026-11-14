@@ -108,11 +108,42 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
-            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
+            int256 base = perp.positions(p.posId).delta.amount0();
+            bytes memory reason = _unwrapRevert(returnData);
+            bool reduction = (base > 0 && p.perpDelta < 0 && p.perpDelta >= -base)
+                || (base < 0 && p.perpDelta > 0 && p.perpDelta <= -base);
+            if (reduction || p.perpDelta == 0) _checkCloseFailure(bytes4(reason), p.perpDelta, false, true);
+            _checkUnwrappedError(reason, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
         }
     }
 
-    function _liquidateTakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
+    function _checkCloseFailure(bytes4 selector, int256 delta, bool terminal, bool checkCapacity) private {
+        if (selector == Errors.InsufficientLiquidityToFill.selector) {
+            if (delta > 0 && !terminal) {
+                (, uint128 shortDepth) = perp.physicalCloseCapacity();
+                (uint256 unfilled,) = _unfilledClose(false, uint256(delta));
+                if (uint256(delta) <= shortDepth && unfilled != 0) return;
+            }
+        } else {
+            // Reductions and zero deltas need no extra capacity when the ledger covers open interest.
+            if (!checkCapacity) return;
+            if (
+                selector != Errors.LongCloseCapacityExceeded.selector
+                    && selector != Errors.ShortCloseCapacityExceeded.selector
+            ) return;
+        }
+        unexpectedRevert = true;
+        unexpectedRevertSelector = selector;
+    }
+
+    function _liquidateTakerPostconditions(
+        bool success,
+        bytes memory returnData,
+        uint256 posId,
+        uint128 amount
+    )
+        internal
+    {
         _settleBandCheck(success);
         if (success) {
             _settleQuote(posId);
@@ -120,9 +151,15 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             _syncAfterExit(posId);
             store.bumpSwap();
         } else {
-            _checkAllowedError(
-                success,
-                returnData,
+            int256 base = perp.positions(posId).delta.amount0();
+            bytes memory reason = _unwrapRevert(returnData);
+            uint256 size = uint256(base < 0 ? -base : base);
+            if (amount != 0 && amount <= size) {
+                int256 closeDelta = base > 0 ? -int256(uint256(amount)) : int256(uint256(amount));
+                _checkCloseFailure(bytes4(reason), closeDelta, amount == size, false);
+            }
+            _checkUnwrappedError(
+                reason,
                 _withExtras(_perpWriteErrors(), Errors.NotLiquidatable.selector, Errors.HealthNotImproved.selector)
             );
         }
