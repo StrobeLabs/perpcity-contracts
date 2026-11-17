@@ -4,7 +4,7 @@ env:
   # ci-deep.yml calls this workflow with `deep: true`; pull requests and pushes use the default profile.
   FOUNDRY_PROFILE: ${{ inputs.deep && 'deep' || 'default' }}
   INVARIANT_RECIPE: ${{ inputs.deep && 'invariant-deep' || 'invariant-ci' }}
-  # 0 = auto-detect logical cores (xlarge runner has many)
+  # Auto-detect logical cores; diagnostics below verify the runner allocation.
   FORGE_THREADS: "0"
 
 on:
@@ -34,6 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 4
+
       - uses: ./.github/actions/setup
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
@@ -59,6 +62,9 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 8
+
       - uses: ./.github/actions/setup
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
@@ -77,6 +83,9 @@ jobs:
     runs-on: namespace-profile-strobe-secure-8
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 8
 
       - uses: ./.github/actions/setup
         with:
@@ -99,6 +108,9 @@ jobs:
     runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }}
 
       - uses: ./.github/actions/setup
         with:
@@ -148,6 +160,9 @@ jobs:
       ECHIDNA_SHA256: c41539553e938945a73457c7d54b1803a89caa4864029777dd68ec89387cb0b3
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 16
 
       - uses: ./.github/actions/setup
         with:
