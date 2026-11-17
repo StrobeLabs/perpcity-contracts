@@ -1,0 +1,6 @@
+self-hosted-runner:
+  labels:
+    - namespace-profile-strobe-ops
+    - namespace-profile-strobe-secure
+    - namespace-profile-strobe-secure-8
+    - namespace-profile-strobe-secure-16
