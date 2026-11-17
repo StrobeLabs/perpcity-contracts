@@ -141,7 +141,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   invariant:
-    runs-on: namespace-profile-strobe-secure-8
+    runs-on: namespace-profile-strobe-secure-16
     env:
       # Release v4.4 of GuardianAudits/echidna_custom is justfile ECHIDNA_PIN plus one CI-only commit.
       ECHIDNA_VERSION: "4.4"
