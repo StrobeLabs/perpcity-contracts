@@ -4,6 +4,8 @@ env:
   # ci-deep.yml calls this workflow with `deep: true`; pull requests and pushes use the default profile.
   FOUNDRY_PROFILE: ${{ inputs.deep && 'deep' || 'default' }}
   INVARIANT_RECIPE: ${{ inputs.deep && 'invariant-deep' || 'invariant-ci' }}
+  # Auto-detect logical cores; diagnostics below verify the runner allocation.
+  FORGE_THREADS: "0"
 
 on:
   push:
@@ -32,8 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
-      - name: Verify usable CPUs and configure workers
-        run: python3 .github/scripts/runner_cpu.py --expected 4 --github-env
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 4
 
       - uses: ./.github/actions/setup
         with:
@@ -60,8 +62,8 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
-      - name: Verify usable CPUs and configure workers
-        run: python3 .github/scripts/runner_cpu.py --expected 8 --github-env
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 8
 
       - uses: ./.github/actions/setup
         with:
@@ -82,8 +84,8 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
-      - name: Verify usable CPUs and configure workers
-        run: python3 .github/scripts/runner_cpu.py --expected 8 --github-env
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 8
 
       - uses: ./.github/actions/setup
         with:
@@ -107,8 +109,8 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
-      - name: Verify usable CPUs and configure workers
-        run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }} --github-env
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }}
 
       - uses: ./.github/actions/setup
         with:
@@ -159,8 +161,8 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
-      - name: Verify usable CPUs and configure workers
-        run: python3 .github/scripts/runner_cpu.py --expected 16 --github-env
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected 16
 
       - uses: ./.github/actions/setup
         with:
