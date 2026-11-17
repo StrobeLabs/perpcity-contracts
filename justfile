@@ -141,7 +141,8 @@ invariant:
 
 # Pull requests and pushes to main: the timeout bounds the campaign before the test limit
 invariant-ci:
-    just _echidna_run --test-limit 64000 --timeout 240 --disable-slither
+    # Use the available CI cores for more work throughout the full campaign.
+    just _echidna_run --test-limit 64000 --timeout 240 --disable-slither --workers 8
 
 # Deep run (ci-deep.yml): Mon/Wed/Fri on main, or dispatched manually
 invariant-deep:
