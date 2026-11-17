@@ -23,10 +23,14 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs; every push and deep campaign keeps its own group.
+concurrency:
+  group: contracts-ci-${{ github.event.pull_request.number || github.run_id }}-${{ inputs.deep && 'deep' || 'regular' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   fmt:
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-secure
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
@@ -51,8 +55,7 @@ jobs:
       - run: just full-check
 
   sizes:
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-secure-8
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
@@ -71,8 +74,7 @@ jobs:
         run: just sizes
 
   unit:
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-secure-8
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
@@ -94,8 +96,7 @@ jobs:
         run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
 
   fuzz:
-    runs-on:
-      group: Anvil Runners
+    runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
@@ -140,8 +141,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   invariant:
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-secure-16
     env:
       # Release v4.4 of GuardianAudits/echidna_custom is justfile ECHIDNA_PIN plus one CI-only commit.
       ECHIDNA_VERSION: "4.4"
@@ -222,8 +222,7 @@ jobs:
   test:
     if: always()
     needs: [unit, fuzz, invariant]
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-ops
     steps:
       - name: Fail if any test job did not succeed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
@@ -231,8 +230,7 @@ jobs:
   lint:
     if: always()
     needs: [fmt]
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-ops
     steps:
       - name: Fail if fmt did not succeed
         if: needs.fmt.result != 'success'
@@ -240,8 +238,7 @@ jobs:
   build:
     if: always()
     needs: [sizes]
-    runs-on:
-      group: Anvil Runners
+    runs-on: namespace-profile-strobe-ops
     steps:
       - name: Fail if sizes did not succeed
         if: needs.sizes.result != 'success'
