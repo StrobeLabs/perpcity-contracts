@@ -116,8 +116,6 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
-      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
-
       - name: Cache forge build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -133,17 +131,6 @@ jobs:
           set -o pipefail
           forge test -vvv --threads "${FORGE_THREADS}" --no-match-path 'test/fork/**' --match-contract '(Fuzz|Invariant)Test$' 2>&1 | tee fuzz-output.txt
 
-      - name: Run Arbitrum fork tests
-        env:
-          ARBITRUM_RPC_URL: ${{ secrets.ARBITRUM_RPC_URL }}
-        run: |
-          if [ -z "${ARBITRUM_RPC_URL}" ]; then
-            echo "::warning::Skipping Arbitrum fork tests because the ARBITRUM_RPC_URL secret is unavailable."
-            exit 0
-          fi
-          set -o pipefail
-          just test-fork --threads "${FORGE_THREADS}" 2>&1 | tee -a fuzz-output.txt
-
       - name: Surface fuzz seeds for reproduction
         if: always()
         run: |
@@ -154,7 +141,6 @@ jobs:
             echo '```'
             echo "FOUNDRY_PROFILE=${FOUNDRY_PROFILE} FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>"
             echo '```'
-            echo 'For a fork test, also set `RUN_FORK_TESTS=true` and configure `ARBITRUM_RPC_URL`.'
             echo
             echo '### Captured seeds'
             echo '```'
@@ -164,6 +150,56 @@ jobs:
               echo 'fuzz step did not run.'
             fi
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  fork:
+    runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }}
+
+      - uses: ./.github/actions/setup
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
+
+      - name: Cache forge build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-fork-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol', 'test/fork/**/*.sol') }}
+          restore-keys: |
+            forge-fork-${{ runner.os }}-
+
+      - name: Run Arbitrum fork tests
+        id: fork_tests
+        env:
+          ARBITRUM_RPC_URL: ${{ secrets.ARBITRUM_RPC_URL }}
+        run: |
+          if [ -z "${ARBITRUM_RPC_URL}" ]; then
+            echo "::warning::Skipping Arbitrum fork tests because the ARBITRUM_RPC_URL secret is unavailable."
+            exit 0
+          fi
+          set -o pipefail
+          just test-fork --threads "${FORGE_THREADS}" 2>&1 | tee fork-output.txt
+
+      - name: Surface fork fuzz seeds for reproduction
+        if: failure() && steps.fork_tests.outcome == 'failure'
+        run: |
+          {
+            echo '## Fork fuzz seeds'
+            echo
+            echo 'Configure `ARBITRUM_RPC_URL`, then run:'
+            echo '```sh'
+            echo "FOUNDRY_PROFILE=${FOUNDRY_PROFILE} FOUNDRY_FUZZ_SEED=<seed> just test-fork --match-test <name>"
+            echo '```'
+            echo
+            grep -E -i 'fuzz seed:|counterexample' fork-output.txt || echo 'No seeds captured.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   invariant:
@@ -250,7 +286,7 @@ jobs:
   # a skipped required check as passing.
   test:
     if: always()
-    needs: [unit, fuzz, invariant]
+    needs: [unit, fuzz, fork, invariant]
     runs-on: namespace-profile-strobe-ops
     steps:
       - name: Fail if any test job did not succeed
