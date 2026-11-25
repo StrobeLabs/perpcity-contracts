@@ -177,30 +177,14 @@ jobs:
             forge-fork-${{ runner.os }}-
 
       - name: Run Arbitrum fork tests
-        id: fork_tests
         env:
           ARBITRUM_RPC_URL: ${{ secrets.ARBITRUM_RPC_URL }}
         run: |
-          if [ -z "${ARBITRUM_RPC_URL}" ]; then
-            echo "::warning::Skipping Arbitrum fork tests because the ARBITRUM_RPC_URL secret is unavailable."
-            exit 0
+          : "${ARBITRUM_RPC_URL:?Configure the repository secret to run Arbitrum fork tests}"
+          if [ "${FOUNDRY_PROFILE}" = deep ]; then
+            set -- --match-contract '^PerpForkTest$'
           fi
-          set -o pipefail
-          just test-fork --threads "${FORGE_THREADS}" 2>&1 | tee fork-output.txt
-
-      - name: Surface fork fuzz seeds for reproduction
-        if: failure() && steps.fork_tests.outcome == 'failure'
-        run: |
-          {
-            echo '## Fork fuzz seeds'
-            echo
-            echo 'Configure `ARBITRUM_RPC_URL`, then run:'
-            echo '```sh'
-            echo "FOUNDRY_PROFILE=${FOUNDRY_PROFILE} FOUNDRY_FUZZ_SEED=<seed> just test-fork --match-test <name>"
-            echo '```'
-            echo
-            grep -E -i 'fuzz seed:|counterexample' fork-output.txt || echo 'No seeds captured.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          just test-fork --threads "${FORGE_THREADS}" "$@"
 
   invariant:
     runs-on: namespace-profile-strobe-secure-16

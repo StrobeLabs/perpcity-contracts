@@ -6,7 +6,7 @@ import { OpenInterest, Position, PositionPreview } from "src/libraries/Structs.s
 
 import { BaseFork } from "./BaseFork.sol";
 
-contract PerpForkFuzzTest is BaseFork {
+contract PerpForkTest is BaseFork {
     struct PositionState {
         address owner;
         uint256 wallet;
