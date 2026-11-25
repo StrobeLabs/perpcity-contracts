@@ -23,14 +23,14 @@ contract FundingFuzzTest is Defaults {
     // Happy paths
 
     function testFuzz_funding_ZeroAtParity(uint128 ema) public view {
-        ema = uint128(bound(uint256(ema), 0, MAX_PRICE));
+        ema = boundUint128(ema, 0, MAX_PRICE);
         int88 result = fundingModule.funding(_spot(), PricePair({ ammPrice: ema, index: ema }), MARK);
         assertEq(result, int88(0), "funding non-zero at parity");
     }
 
     function testFuzz_funding_SignMatchesDifference(uint128 emaAmm, uint128 emaIndex) public view {
-        emaAmm = uint128(bound(uint256(emaAmm), 0, MAX_PRICE));
-        emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
+        emaAmm = boundUint128(emaAmm, 0, MAX_PRICE);
+        emaIndex = boundUint128(emaIndex, 0, MAX_PRICE);
 
         int88 result = fundingModule.funding(_spot(), PricePair({ ammPrice: emaAmm, index: emaIndex }), MARK);
 
@@ -40,8 +40,8 @@ contract FundingFuzzTest is Defaults {
     }
 
     function testFuzz_funding_MatchesFormula(uint128 emaAmm, uint128 emaIndex) public view {
-        emaAmm = uint128(bound(uint256(emaAmm), 0, MAX_PRICE));
-        emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
+        emaAmm = boundUint128(emaAmm, 0, MAX_PRICE);
+        emaIndex = boundUint128(emaIndex, 0, MAX_PRICE);
 
         int88 result = fundingModule.funding(_spot(), PricePair({ ammPrice: emaAmm, index: emaIndex }), MARK);
 
@@ -51,9 +51,9 @@ contract FundingFuzzTest is Defaults {
     }
 
     function testFuzz_funding_MonotoneInAmmPrice(uint128 emaAmmLo, uint128 bump, uint128 emaIndex) public view {
-        emaAmmLo = uint128(bound(uint256(emaAmmLo), 0, MAX_PRICE / 2));
-        bump = uint128(bound(uint256(bump), 0, MAX_PRICE / 2));
-        emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
+        emaAmmLo = boundUint128(emaAmmLo, 0, MAX_PRICE / 2);
+        bump = boundUint128(bump, 0, MAX_PRICE / 2);
+        emaIndex = boundUint128(emaIndex, 0, MAX_PRICE);
 
         uint128 emaAmmHi = emaAmmLo + bump;
 

@@ -41,8 +41,8 @@ contract PerpLogicFundingMathFuzzTest is Base {
             lastDivSqrtPriceWithinX192 = bound(lastDivSqrtPriceWithinX192, -limit, limit);
             nowDivSqrtPriceWithinX192 = bound(nowDivSqrtPriceWithinX192, -limit, limit);
         }
-        lowerTick = int24(bound(lowerTick, MIN_TICK, MAX_TICK - 1));
-        upperTick = int24(bound(upperTick, lowerTick + 1, MAX_TICK));
+        lowerTick = boundInt24(lowerTick, MIN_TICK, MAX_TICK - 1);
+        upperTick = boundInt24(upperTick, lowerTick + 1, MAX_TICK);
         uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(lowerTick);
         uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(upperTick);
         int256 inverseSqrtUpper = int256(Q192 / sqrtPriceUpper);
@@ -85,11 +85,11 @@ contract PerpLogicFundingMathFuzzTest is Base {
         public
         view
     {
-        fundingDelta = int128(bound(fundingDelta, -(int256(1) << 100), int256(1) << 100));
-        belowDelta = int128(bound(belowDelta, -(int256(1) << 100), int256(1) << 100));
+        fundingDelta = boundInt128(fundingDelta, -(int256(1) << 100), int256(1) << 100);
+        belowDelta = boundInt128(belowDelta, -(int256(1) << 100), int256(1) << 100);
         withinDelta = bound(withinDelta, -(int256(1) << 200), int256(1) << 200);
-        lowerTick = int24(bound(lowerTick, MIN_TICK, MAX_TICK - 1));
-        upperTick = int24(bound(upperTick, lowerTick + 1, MAX_TICK));
+        lowerTick = boundInt24(lowerTick, MIN_TICK, MAX_TICK - 1);
+        upperTick = boundInt24(upperTick, lowerTick + 1, MAX_TICK);
         uint160 lower = TickMath.getSqrtPriceAtTick(lowerTick);
         uint160 upper = TickMath.getSqrtPriceAtTick(upperTick);
 
@@ -137,8 +137,8 @@ contract PerpLogicFundingMathFuzzTest is Base {
         public
         view
     {
-        fundingDelta = int128(bound(fundingDelta, -(int256(1) << 120), int256(1) << 120));
-        utilizationDelta = uint128(bound(utilizationDelta, 0, uint256(1) << 120));
+        fundingDelta = boundInt128(fundingDelta, -(int256(1) << 120), int256(1) << 120);
+        utilizationDelta = boundUint128(utilizationDelta, 0, uint256(1) << 120);
         Position memory pos;
         pos.delta = toBalanceDelta(perpBalance, 0);
         pos.lastCumlFundingX96 = 13;
@@ -277,7 +277,7 @@ contract PerpLogicMathFuzzTest is Base {
     function testFuzz_isHealthy_NegativeEquityNeverHealthy(uint256 negEq, uint256 posVal, uint24 refMr) public view {
         negEq = bound(negEq, 1, MAX_INT128);
         posVal = bound(posVal, 1, MAX_UINT128);
-        refMr = uint24(bound(uint256(refMr), 1, type(uint24).max));
+        refMr = boundUint24(refMr, 1, type(uint24).max);
         bool healthy = perp.isHealthy(-int256(negEq), posVal, refMr);
         assertFalse(healthy, "negative equity must never be healthy when refMr > 0");
     }
@@ -346,20 +346,14 @@ contract PerpLogicMathFuzzTest is Base {
     function testFuzz_calcCapacityX64_ZeroLiquidityProducesZero(uint160 sqrtAmm) public view {
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(0);
         uint160 sqrtU = TickMath.getSqrtPriceAtTick(60);
-        sqrtAmm = uint160(
-            bound(
-                uint256(sqrtAmm),
-                uint256(TickMath.getSqrtPriceAtTick(MIN_TICK)),
-                uint256(TickMath.getSqrtPriceAtTick(MAX_TICK))
-            )
-        );
+        sqrtAmm = boundUint160(sqrtAmm, TickMath.getSqrtPriceAtTick(MIN_TICK), TickMath.getSqrtPriceAtTick(MAX_TICK));
         (uint256 longX64, uint256 shortX64) = perp.calcCapacityX64(sqrtAmm, sqrtL, sqrtU, 0);
         assertEq(longX64, 0);
         assertEq(shortX64, 0);
     }
 
     function testFuzz_calcCapacityX64_AboveRangeNoLong(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
+        liquidity = boundUint128(liquidity, 1e9, 1e18);
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
@@ -371,7 +365,7 @@ contract PerpLogicMathFuzzTest is Base {
     }
 
     function testFuzz_calcCapacityX64_BelowRangeNoShort(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
+        liquidity = boundUint128(liquidity, 1e9, 1e18);
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
@@ -383,7 +377,7 @@ contract PerpLogicMathFuzzTest is Base {
     }
 
     function testFuzz_calcCapacityX64_InRangeBothSidesPositive(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
+        liquidity = boundUint128(liquidity, 1e9, 1e18);
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
@@ -409,11 +403,11 @@ contract PerpLogicMathFuzzTest is Base {
         uint160 sqrtPriceLower;
         uint160 sqrtPriceUpper;
         {
-            int24 halfWidth = int24(uint24(bound(uint256(widthSeed), 1, 128))) * TICK_SPACING;
-            liquidity = uint128(bound(uint256(liquidity), 2, 1_000_000_000_000));
-            total = uint128(bound(uint256(total), 2, liquidity));
-            first = uint128(bound(uint256(first), 1, total - 1));
-            residual = uint128(bound(uint256(residual), 1, 1_000_000_000_000));
+            int24 halfWidth = int24(boundUint24(widthSeed, 1, 128)) * TICK_SPACING;
+            liquidity = boundUint128(liquidity, 2, 1_000_000_000_000);
+            total = boundUint128(total, 2, liquidity);
+            first = boundUint128(first, 1, total - 1);
+            residual = boundUint128(residual, 1, 1_000_000_000_000);
 
             sqrtPriceLower = TickMath.getSqrtPriceAtTick(CENTER_TICK - halfWidth);
             sqrtPriceUpper = TickMath.getSqrtPriceAtTick(CENTER_TICK + halfWidth);
@@ -458,9 +452,9 @@ contract PerpLogicMathFuzzTest is Base {
         view
     {
         (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerSeed, widthSeed);
-        amt0 = int128(bound(int256(amt0), -1e24, 1e24));
-        amt1 = int128(bound(int256(amt1), -1e24, 1e24));
-        liquidity = uint128(bound(uint256(liquidity), 1, 1e18));
+        amt0 = boundInt128(amt0, -1e24, 1e24);
+        amt1 = boundInt128(amt1, -1e24, 1e24);
+        liquidity = boundUint128(liquidity, 1, 1e18);
         markPrice = _fuzzMark(markPrice, sqrtL, sqrtU);
         uint160 from = _nearRange(fromSeed, sqrtL, sqrtU);
         uint160 to = _nearRange(toSeed, sqrtL, sqrtU);
@@ -484,11 +478,11 @@ contract PerpLogicMathFuzzTest is Base {
         view
     {
         (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerSeed, widthSeed);
-        perpDebt = uint128(bound(uint256(perpDebt), 0, 1e24));
+        perpDebt = boundUint128(perpDebt, 0, 1e24);
         int128 amt0 = -int128(perpDebt);
-        amt1 = int128(bound(int256(amt1), -1e24, 1e24));
-        liquidity = uint128(bound(uint256(liquidity), 1, 1e18));
-        added = uint128(bound(uint256(added), 1, 1e18));
+        amt1 = boundInt128(amt1, -1e24, 1e24);
+        liquidity = boundUint128(liquidity, 1, 1e18);
+        added = boundUint128(added, 1, 1e18);
         markPrice = _fuzzMark(markPrice, sqrtL, sqrtU);
         uint160 sqrtAmm = _nearRange(ammSeed, sqrtL, sqrtU);
 
@@ -511,9 +505,9 @@ contract PerpLogicMathFuzzTest is Base {
         view
     {
         (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerSeed, widthSeed);
-        amt0 = int128(bound(int256(amt0), -1e24, 1e24));
-        amt1 = int128(bound(int256(amt1), -1e24, 1e24));
-        liquidity = uint128(bound(uint256(liquidity), 1, 1e18));
+        amt0 = boundInt128(amt0, -1e24, 1e24);
+        amt1 = boundInt128(amt1, -1e24, 1e24);
+        liquidity = boundUint128(liquidity, 1, 1e18);
         markPrice = _fuzzMark(markPrice, sqrtL, sqrtU);
         uint160 sqrtAmm = _nearRange(ammSeed, sqrtL, sqrtU);
 
@@ -527,14 +521,14 @@ contract PerpLogicMathFuzzTest is Base {
     // Helpers
 
     function _fuzzRange(uint16 lowerSeed, uint16 widthSeed) internal pure returns (uint160 sqrtL, uint160 sqrtU) {
-        int24 lower = int24(int256(bound(uint256(lowerSeed), 0, 2000))) * TICK_SPACING - 30_000;
-        int24 upper = lower + int24(int256(bound(uint256(widthSeed), 1, 1000))) * TICK_SPACING;
+        int24 lower = int24(boundUint24(lowerSeed, 0, 2000)) * TICK_SPACING - 30_000;
+        int24 upper = lower + int24(boundUint24(widthSeed, 1, 1000)) * TICK_SPACING;
         (sqrtL, sqrtU) = (TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper));
     }
 
     /// @dev A sqrt price from half the range's lower bound to twice its upper bound: below, inside, or above it.
     function _nearRange(uint256 seed, uint160 sqrtL, uint160 sqrtU) internal pure returns (uint160) {
-        return uint160(bound(seed, sqrtL / 2, uint256(sqrtU) * 2));
+        return boundUint160(seed, sqrtL / 2, uint256(sqrtU) * 2);
     }
 
     function _fuzzMark(uint256 sqrtMark, uint160 sqrtL, uint160 sqrtU) internal pure returns (uint256) {
