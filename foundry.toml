@@ -15,7 +15,7 @@
     { name = "legacy", via_ir = false, optimizer = false },
   ]
   compilation_restrictions = [
-    { paths = "test/{Base.sol,fuzz/**,integration/**,invariant/**,utils/**}", via_ir = false },
+    { paths = "test/{Base.sol,fork/**,fuzz/**,integration/**,invariant/**,utils/**}", via_ir = false },
     { paths = "test/unit/{accounting-token,fixtures,libraries,module-registry,modules,perp}/**", via_ir = false },
     { paths = "test/unit/{perp-factory,perp-guard-hook,protocol-fee-manager,withdrawal-controller}/**", via_ir = false },
   ]
@@ -74,7 +74,7 @@
   src = "src"
   # Build the invariant tests and test/mocks/. The tests load PerpMock through getCode.
   test = "test"
-  skip = ["test/{Base.sol,fuzz/**,integration/**,unit/**}"]
+  skip = ["test/{Base.sol,fork/**,fuzz/**,integration/**,unit/**}"]
   solc_version = "0.8.30"
   evm_version = "prague"
   via_ir = true

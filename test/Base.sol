@@ -5,6 +5,7 @@ import { TimelockController } from "@openzeppelin/contracts/governance/TimelockC
 import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import { IVerifier } from "@strobe/beacons/src/interfaces/IVerifier.sol";
 import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
+import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -181,23 +182,28 @@ abstract contract Base is Defaults, Assertions {
 
     /// @dev Names the shared contracts in traces. Markets created later are labeled by `createPerp`.
     function labelContracts() internal {
-        vm.label(address(POOL_MANAGER), "PoolManager");
-        vm.label(USDC, "USDC");
-        vm.label(TEST_PERP_GUARD_HOOK, "PerpGuardHook");
+        labelContracts(perp, POOL_MANAGER, USDC);
         vm.label(address(accountingTokenImpl), "AccountingTokenImpl");
         vm.label(address(moduleRegistry), "ModuleRegistry");
         vm.label(address(protocolFeeManager), "ProtocolFeeManager");
-        vm.label(address(governor), "Governor");
         vm.label(address(withdrawalControllerImpl), "WithdrawalControllerImpl");
-        vm.label(address(perpFactory), "PerpFactory");
         vm.label(address(ecdsaVerifier), "ECDSAVerifier");
+    }
+
+    /// @dev Labels the contracts shared by local and fork markets using the selected chain's addresses.
+    function labelContracts(IPerp market, IPoolManager poolManager, address collateral) internal {
+        vm.label(address(poolManager), "PoolManager");
+        vm.label(collateral, "USDC");
+        vm.label(address(market.hooks()), "PerpGuardHook");
+        vm.label(market.governor(), "Governor");
+        vm.label(address(perpFactory), "PerpFactory");
         vm.label(address(modules.beacon), "Beacon");
-        vm.label(address(fees), "Fees");
-        vm.label(address(funding), "Funding");
-        vm.label(address(marginRatios), "MarginRatios");
-        vm.label(address(priceImpact), "PriceImpact");
-        vm.label(address(pricing), "Pricing");
-        vm.label(address(perp), "Perp");
+        vm.label(address(modules.fees), "Fees");
+        vm.label(address(modules.funding), "Funding");
+        vm.label(address(modules.marginRatios), "MarginRatios");
+        vm.label(address(modules.priceImpact), "PriceImpact");
+        vm.label(address(modules.pricing), "Pricing");
+        vm.label(address(market), "Perp");
         vm.label(address(controller), "WithdrawalController");
     }
 
@@ -207,15 +213,23 @@ abstract contract Base is Defaults, Assertions {
 
     /// @dev Lets each user spend their USDC on a newly created market.
     function approveUsers(IPerp _perp) internal {
+        approveUsers(_perp, USDC);
+    }
+
+    function approveUsers(IPerp _perp, address collateral) internal {
         for (uint256 i; i < allUsers.length; ++i) {
             vm.prank(allUsers[i]);
-            USDC.safeApprove(address(_perp), type(uint128).max);
+            collateral.safeApprove(address(_perp), type(uint128).max);
         }
     }
 
     function fundUsers() internal {
+        fundUsers(USDC);
+    }
+
+    function fundUsers(address collateral) internal {
         for (uint256 i; i < allUsers.length; ++i) {
-            deal(USDC, allUsers[i], INITIAL_USDC_BALANCE);
+            deal(collateral, allUsers[i], INITIAL_USDC_BALANCE);
         }
     }
 
@@ -230,29 +244,34 @@ abstract contract Base is Defaults, Assertions {
 
     /// @dev Creates a market owned by `users.perpOwner` and governed by `governor`, with the default EMA
     /// window and latency, and lets it spend the USDC of every user.
+    function createPerp(Modules memory modules_, WithdrawalConfig memory withdrawalConfig)
+        internal
+        returns (IPerpMock)
+    {
+        return IPerpMock(address(createPerp(modules_, withdrawalConfig, POOL_MANAGER, USDC, address(governor))));
+    }
+
+    /// @dev Creates and approves a market using the selected chain's pool manager, collateral and governor.
     function createPerp(
         Modules memory modules_,
-        WithdrawalConfig memory withdrawalConfig
+        WithdrawalConfig memory withdrawalConfig,
+        IPoolManager poolManager,
+        address collateral,
+        address marketGovernor
     )
         internal
-        returns (IPerpMock newPerp)
+        returns (IPerp newPerp)
     {
-        newPerp = IPerpMock(
+        newPerp = IPerp(
             perpFactory.createPerp(
-                users.perpOwner,
-                address(governor),
-                modules_,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32(++perpCount),
-                withdrawalConfig
+                users.perpOwner, marketGovernor, modules_, EMA_WINDOW, LATENCY, bytes32(++perpCount), withdrawalConfig
             )
         );
-        (,, uint24 nativeProtocolFee, uint24 nativeLpFee) = StateLibrary.getSlot0(POOL_MANAGER, newPerp.poolId());
+        (,, uint24 nativeProtocolFee, uint24 nativeLpFee) = StateLibrary.getSlot0(poolManager, newPerp.poolId());
         assertEq(nativeProtocolFee, 0, "native directional protocol fees must remain disabled");
         assertEq(nativeLpFee, 0, "Perp fees are accounted separately from native LP fees");
         vm.label(address(newPerp), string.concat("Perp", vm.toString(perpCount)));
-        approveUsers(newPerp);
+        approveUsers(newPerp, collateral);
     }
 
     /// @dev Creates a market with the default modules except flat fees charging `liqFee` on liquidations.

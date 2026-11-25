@@ -102,7 +102,7 @@ jobs:
             forge-unit-${{ runner.os }}-
 
       - name: Run unit and integration tests
-        run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
+        run: forge test -vvv --no-match-path 'test/fork/**' --no-match-contract '(Fuzz|Invariant)Test$'
 
   fuzz:
     runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
@@ -115,6 +115,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
 
       - name: Cache forge build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -129,7 +131,18 @@ jobs:
       - name: Run fuzz and invariant tests
         run: |
           set -o pipefail
-          forge test -vvv --threads "${FORGE_THREADS}" --match-contract '(Fuzz|Invariant)Test$' 2>&1 | tee fuzz-output.txt
+          forge test -vvv --threads "${FORGE_THREADS}" --no-match-path 'test/fork/**' --match-contract '(Fuzz|Invariant)Test$' 2>&1 | tee fuzz-output.txt
+
+      - name: Run Arbitrum fork tests
+        env:
+          ARBITRUM_RPC_URL: ${{ secrets.ARBITRUM_RPC_URL }}
+        run: |
+          if [ -z "${ARBITRUM_RPC_URL}" ]; then
+            echo "::warning::Skipping Arbitrum fork tests because the ARBITRUM_RPC_URL secret is unavailable."
+            exit 0
+          fi
+          set -o pipefail
+          just test-fork --threads "${FORGE_THREADS}" 2>&1 | tee -a fuzz-output.txt
 
       - name: Surface fuzz seeds for reproduction
         if: always()
@@ -141,6 +154,7 @@ jobs:
             echo '```'
             echo "FOUNDRY_PROFILE=${FOUNDRY_PROFILE} FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>"
             echo '```'
+            echo 'For a fork test, also set `RUN_FORK_TESTS=true` and configure `ARBITRUM_RPC_URL`.'
             echo
             echo '### Captured seeds'
             echo '```'
