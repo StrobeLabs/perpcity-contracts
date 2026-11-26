@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
-import { ARBITRUM_POOL_MANAGER, ARBITRUM_USDC } from "src/config/ExternalAddresses.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
-import { IWithdrawalController } from "src/interfaces/IWithdrawalController.sol";
-import { Q96, TICK_SPACING } from "src/libraries/Constants.sol";
+import { Q96 } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import {
     Maker,
@@ -16,11 +12,8 @@ import {
     OpenInterest,
     OpenMakerParams,
     Position,
-    PositionPreview,
-    Taker
+    PositionPreview
 } from "src/libraries/Structs.sol";
-
-import { ConfigurableBeacon } from "../mocks/Beacon.sol";
 
 import { BaseFork } from "./BaseFork.sol";
 
@@ -386,10 +379,7 @@ contract PerpLifecycleTest is BaseFork {
     }
 
     function _configure(MarketConfig memory config) private returns (MarketState memory expected) {
-        modules.beacon = new ConfigurableBeacon(config.index, vm.getBlockTimestamp());
-        market = createPerp(modules, openWithdrawalConfig(), ARBITRUM_POOL_MANAGER, ARBITRUM_USDC, STROBE_SAFE);
-        controller = IWithdrawalController(market.withdrawalController());
-        labelContracts(market, ARBITRUM_POOL_MANAGER, ARBITRUM_USDC);
+        createForkMarket(config.index);
         _assertMarketState(expected);
         expected.seedId = _openMaker(users.maker2, config.seedMargin, config.seedMargin / 2, config.rangeHalfWidth * 5);
         expected.makerLiquidity = market.makerDetails(expected.seedId).liquidity;
@@ -399,9 +389,7 @@ contract PerpLifecycleTest is BaseFork {
 
     /// @dev Supplies successful published observations, including their original timestamps, at the oracle boundary.
     function _observe(Observation memory observation) private {
-        vm.warp(vm.getBlockTimestamp() + observation.elapsed);
-        ConfigurableBeacon(address(modules.beacon)).set(observation.index, vm.getBlockTimestamp());
-        market.touch();
+        moveForkIndex(observation.index, observation.elapsed);
         _assertObservation(observation.index, vm.getBlockTimestamp());
         assertEq(market.rates().lastTouch, vm.getBlockTimestamp(), "observation updates accrual checkpoint");
     }
@@ -464,21 +452,7 @@ contract PerpLifecycleTest is BaseFork {
         private
         returns (uint256)
     {
-        (int24 tick, uint160 sqrtPrice, uint256 price,) = market.poolState();
-        // Floor to a usable tick even for markets whose index is below one.
-        int24 center = tick / TICK_SPACING * TICK_SPACING;
-        if (center > tick) center -= TICK_SPACING;
-        OpenMakerParams memory params = makerParams(holder, margin, center - halfWidth, center + halfWidth, 0);
-        uint256 amount0 = uint256(inventoryBudget / 2).fullMulDiv(Q96, price);
-        params.liquidity = LiquidityAmounts.getLiquidityForAmounts(
-            sqrtPrice,
-            TickMath.getSqrtPriceAtTick(params.tickLower),
-            TickMath.getSqrtPriceAtTick(params.tickUpper),
-            amount0,
-            inventoryBudget / 2
-        );
-        params.deadline = forkDeadline();
-        return _openAndAssertMaker(params);
+        return _openAndAssertMaker(centeredMakerParams(holder, margin, inventoryBudget, halfWidth));
     }
 
     function _openAndAssertMaker(OpenMakerParams memory params) private returns (uint256 posId) {
@@ -486,7 +460,7 @@ contract PerpLifecycleTest is BaseFork {
         uint256 walletBefore = forkUsdcBalance(params.holder);
         vm.expectEmit(address(market));
         emit IPerp.PositionOwnerUpdated(expectedId, address(0), params.holder);
-        posId = openMaker(market, params);
+        posId = openForkMaker(params);
         Maker memory actual = market.makerDetails(posId);
         assertEq(posId, expectedId, "maker position ID");
         assertEq(market.positionOwner(posId), params.holder, "maker owner");
@@ -604,7 +578,7 @@ contract PerpLifecycleTest is BaseFork {
         uint256 reward = forkUsdcBalance(users.liquidationFeeRecipient) - keeperBefore;
         assertGt(distressed.nominalLiqFee, 0, "liquidation has a nominal fee");
         assertEq(reward, distressed.nominalLiqFee, "keeper receives the full nominal reward");
-        _assertClosed(posId);
+        assertForkClosed(posId);
         expected.openInterest.long -= amount;
         expected.custody -= reward + (forkUsdcBalance(users.taker1) - holderBefore);
         _assertMarketState(expected);
@@ -650,9 +624,12 @@ contract PerpLifecycleTest is BaseFork {
         _assertMarketState(expected);
         uint256 walletBefore = forkUsdcBalance(users.maker1);
         adjustForkMaker(users.maker1, positions.makerId, 0, -int128(positions.makerLiquidity));
-        // A maker can convert to a taker holding the residual from its traded range.
-        if (market.positionOwner(positions.makerId) != address(0)) _closeTaker(users.maker1, positions.makerId);
-        _assertClosed(positions.makerId);
+        assertEq(market.positionOwner(positions.makerId), users.maker1, "conversion preserves the holder");
+        assertEq(market.makerDetails(positions.makerId).liquidity, 0, "conversion clears maker liquidity");
+        int128 residual = market.positions(positions.makerId).delta.amount0();
+        assertNotEq(residual, 0, "converted taker retains the traded range residual");
+        assertEq(market.openInterest(), forkOpenInterest(uint128(int256(residual).abs()), residual > 0));
+        _closeTaker(users.maker1, positions.makerId);
         uint256 payout = forkUsdcBalance(users.maker1) - walletBefore;
         assertGt(payout, 0, "maker recovers collateral");
         expected.custody -= payout;
@@ -668,7 +645,7 @@ contract PerpLifecycleTest is BaseFork {
         vm.expectEmit(address(market));
         emit IPerp.PositionOwnerUpdated(posId, holder, address(0));
         adjustForkTaker(holder, posId, 0, -size, true);
-        _assertClosed(posId);
+        assertForkClosed(posId);
         payout = forkUsdcBalance(holder) - walletBefore;
         assertGt(payout, 0, "taker recovers collateral");
     }
@@ -677,16 +654,6 @@ contract PerpLifecycleTest is BaseFork {
         assertTrue(market.previewPosition(positions.makerId).meetsInitialMargin, "normal maker is healthy");
         assertTrue(market.previewPosition(positions.longId).meetsInitialMargin, "normal long is healthy");
         assertTrue(market.previewPosition(positions.shortId).meetsInitialMargin, "normal short is healthy");
-    }
-
-    function _assertClosed(uint256 posId) private view {
-        Position memory expectedPosition;
-        Maker memory expectedMaker;
-        Taker memory expectedTaker;
-        assertEq(market.positionOwner(posId), address(0), "position has exited");
-        assertEq(market.positions(posId), expectedPosition);
-        assertEq(market.makerDetails(posId), expectedMaker);
-        assertEq(market.takerDetails(posId), expectedTaker);
     }
 
     function _assertMarketState(MarketState memory expected) private view {

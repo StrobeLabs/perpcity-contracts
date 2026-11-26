@@ -182,7 +182,7 @@ jobs:
         run: |
           : "${ARBITRUM_RPC_URL:?Configure the repository secret to run Arbitrum fork tests}"
           if [ "${FOUNDRY_PROFILE}" = deep ]; then
-            set -- --match-contract '^PerpForkTest$'
+            set -- --match-contract '^PerpFork'
           fi
           just test-fork --threads "${FORGE_THREADS}" "$@"
 
