@@ -40,7 +40,7 @@
   lint_on_build = false
 
 [profile.default.fuzz]
-  runs = 256
+  runs = 32
   max_test_rejects = 65536
   dictionary_weight = 80
 
@@ -48,6 +48,9 @@
 [profile.default.invariant]
   runs = 32
   depth = 100
+
+[profile.ci.fuzz]
+  runs = 256
 
 [profile.deep.fuzz]
   runs = 1000000

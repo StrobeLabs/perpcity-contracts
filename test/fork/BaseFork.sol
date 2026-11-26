@@ -31,7 +31,7 @@ import { Base } from "../Base.sol";
 import { ConfigurableBeacon } from "../mocks/Beacon.sol";
 
 /// @notice Exercises an isolated market created by the deployed v1.0.0 factory on Arbitrum One.
-/// @dev Run with `just test-fork`; ARBITRUM_RPC_URL must serve the pinned historical state.
+/// @dev ARBITRUM_RPC_URL must serve the pinned historical state.
 abstract contract BaseFork is Base {
     using FixedPointMathLib for uint256;
 
@@ -51,7 +51,6 @@ abstract contract BaseFork is Base {
     IPerp internal market;
 
     function setUp() public virtual override {
-        vm.skip(!vm.envOr("RUN_FORK_TESTS", false), "set RUN_FORK_TESTS=true to run Arbitrum fork tests");
         vm.createSelectFork(vm.envString("ARBITRUM_RPC_URL"), FORK_BLOCK);
         vm.warp(vm.getBlockTimestamp() + 1);
 

@@ -1,8 +1,8 @@
 name: CI
 
 env:
-  # ci-deep.yml calls this workflow with `deep: true`; pull requests and pushes use the default profile.
-  FOUNDRY_PROFILE: ${{ inputs.deep && 'deep' || 'default' }}
+  # ci-deep.yml calls this workflow with `deep: true`. Pull requests and pushes use the ci profile.
+  FOUNDRY_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
   INVARIANT_RECIPE: ${{ inputs.deep && 'invariant-deep' || 'invariant-ci' }}
   # Auto-detect logical cores; diagnostics below verify the runner allocation.
   FORGE_THREADS: "0"
@@ -154,6 +154,8 @@ jobs:
 
   fork:
     runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
+    env:
+      FOUNDRY_PROFILE: ci
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
@@ -163,8 +165,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
-
-      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
 
       - name: Cache forge build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -181,10 +181,7 @@ jobs:
           ARBITRUM_RPC_URL: ${{ secrets.ARBITRUM_RPC_URL }}
         run: |
           : "${ARBITRUM_RPC_URL:?Configure the repository secret to run Arbitrum fork tests}"
-          if [ "${FOUNDRY_PROFILE}" = deep ]; then
-            set -- --match-contract '^PerpFork'
-          fi
-          just test-fork --threads "${FORGE_THREADS}" "$@"
+          forge test -vvv --match-path 'test/fork/*.t.sol' --threads "${FORGE_THREADS}"
 
   invariant:
     runs-on: namespace-profile-strobe-secure-16

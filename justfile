@@ -148,10 +148,6 @@ invariant-ci:
 invariant-deep:
     just _echidna_run --test-limit 1000000 --timeout 3600 --disable-slither
 
-# Fork tests using the current Foundry profile; accepts forge test flags.
-test-fork *args:
-    RUN_FORK_TESTS=true forge test -vvv --match-path 'test/fork/*.t.sol' {{args}}
-
 GLOBS_SOLIDITY := "{benchmark,script,src,test}/**/*.sol"
 
 # Run all code checks
