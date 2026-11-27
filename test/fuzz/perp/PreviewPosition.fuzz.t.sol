@@ -19,8 +19,8 @@ contract PreviewPositionFuzzTest is BaseFuzz, PreviewValuationBase {
         public
     {
         createValuationPerp();
-        int24 tickLower = int24(int256(uint256(bound(lowerSeed, 0, 200)))) * TICK_SPACING + 36_000;
-        int24 tickUpper = tickLower + int24(int256(uint256(bound(widthSeed, 1, 100)))) * TICK_SPACING;
+        int24 tickLower = int24(boundUint24(lowerSeed, 0, 200)) * TICK_SPACING + 36_000;
+        int24 tickUpper = tickLower + int24(boundUint24(widthSeed, 1, 100)) * TICK_SPACING;
         liquidity = uint64(bound(liquidity, 1e7, 2e9));
         uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, tickLower, tickUpper, liquidity));
         for (uint256 i; i < 3; ++i) {

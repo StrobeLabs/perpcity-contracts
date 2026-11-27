@@ -1,8 +1,8 @@
 name: CI
 
 env:
-  # ci-deep.yml calls this workflow with `deep: true`; pull requests and pushes use the default profile.
-  FOUNDRY_PROFILE: ${{ inputs.deep && 'deep' || 'default' }}
+  # ci-deep.yml calls this workflow with `deep: true`. Pull requests and pushes use the ci profile.
+  FOUNDRY_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
   INVARIANT_RECIPE: ${{ inputs.deep && 'invariant-deep' || 'invariant-ci' }}
   # Auto-detect logical cores; diagnostics below verify the runner allocation.
   FORGE_THREADS: "0"
@@ -102,7 +102,7 @@ jobs:
             forge-unit-${{ runner.os }}-
 
       - name: Run unit and integration tests
-        run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
+        run: forge test -vvv --no-match-path 'test/fork/**' --no-match-contract '(Fuzz|Invariant)Test$'
 
   fuzz:
     runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
@@ -129,7 +129,7 @@ jobs:
       - name: Run fuzz and invariant tests
         run: |
           set -o pipefail
-          forge test -vvv --threads "${FORGE_THREADS}" --match-contract '(Fuzz|Invariant)Test$' 2>&1 | tee fuzz-output.txt
+          forge test -vvv --threads "${FORGE_THREADS}" --no-match-path 'test/fork/**' --match-contract '(Fuzz|Invariant)Test$' 2>&1 | tee fuzz-output.txt
 
       - name: Surface fuzz seeds for reproduction
         if: always()
@@ -151,6 +151,37 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  fork:
+    runs-on: ${{ inputs.deep && 'namespace-profile-strobe-secure-16' || 'namespace-profile-strobe-secure-8' }}
+    env:
+      FOUNDRY_PROFILE: ci
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Verify usable CPU allocation
+        run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }}
+
+      - uses: ./.github/actions/setup
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - name: Cache forge build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-fork-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol', 'test/fork/**/*.sol') }}
+          restore-keys: |
+            forge-fork-${{ runner.os }}-
+
+      - name: Run Arbitrum fork tests
+        env:
+          ARBITRUM_RPC_URL: ${{ secrets.ARBITRUM_RPC_URL }}
+        run: |
+          : "${ARBITRUM_RPC_URL:?Configure the repository secret to run Arbitrum fork tests}"
+          forge test -vvv --match-path 'test/fork/*.t.sol' --threads "${FORGE_THREADS}"
 
   invariant:
     runs-on: namespace-profile-strobe-secure-16
@@ -236,7 +267,7 @@ jobs:
   # a skipped required check as passing.
   test:
     if: always()
-    needs: [unit, fuzz, invariant]
+    needs: [unit, fuzz, fork, invariant]
     runs-on: namespace-profile-strobe-ops
     steps:
       - name: Fail if any test job did not succeed

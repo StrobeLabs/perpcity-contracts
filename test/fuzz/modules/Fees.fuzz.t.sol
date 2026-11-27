@@ -24,8 +24,8 @@ contract FeesFuzzTest is Defaults {
     function testFuzz_setSwapFees_Reverts_SwapFeesTooHigh(uint24 cFee, uint24 insFee) public {
         uint256 maxLpFee = uint256(LP_FEE) * MAX_FEE_MULTIPLIER / E6;
         uint256 maxModuleFee = E6 - MAX_PROTOCOL_FEE;
-        cFee = uint24(bound(cFee, 0, maxModuleFee));
-        insFee = uint24(bound(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6));
+        cFee = boundUint24(cFee, 0, maxModuleFee);
+        insFee = boundUint24(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6);
 
         vm.expectRevert(Fees.SwapFeesTooHigh.selector);
         vm.prank(users.owner);
@@ -37,7 +37,7 @@ contract FeesFuzzTest is Defaults {
     /// @dev With no volatility, the fee starts at startFee, decays toward targetFee, and hits the midpoint at
     /// liquidity == liquidityDecay.
     function testFuzz_fees_LpFeeFollowsLiquidityDecay(uint128 liquidity, uint128 price) public view {
-        price = uint128(bound(price, MIN_PRICE, MAX_PRICE));
+        price = boundUint128(price, MIN_PRICE, MAX_PRICE);
 
         uint24 lpFee = _lpFee(liquidity, price, price);
         assertLe(lpFee, LP_FEE, "fee above start fee");
@@ -52,20 +52,20 @@ contract FeesFuzzTest is Defaults {
     }
 
     function testFuzz_fees_LpFeeDecreasesWithLiquidity(uint128 liqA, uint128 liqB, uint128 price) public view {
-        price = uint128(bound(price, MIN_PRICE, MAX_PRICE));
+        price = boundUint128(price, MIN_PRICE, MAX_PRICE);
         if (liqA > liqB) (liqA, liqB) = (liqB, liqA);
         assertGe(_lpFee(liqA, price, price), _lpFee(liqB, price, price), "fee increased with liquidity");
     }
 
     function testFuzz_fees_LpFeeIncreasesWithVolatility(uint128 liquidity, uint128 spot, uint128 ema) public view {
-        spot = uint128(bound(spot, MIN_PRICE, MAX_PRICE));
-        ema = uint128(bound(ema, MIN_PRICE, MAX_PRICE));
+        spot = boundUint128(spot, MIN_PRICE, MAX_PRICE);
+        ema = boundUint128(ema, MIN_PRICE, MAX_PRICE);
         assertGe(_lpFee(liquidity, spot, ema), _lpFee(liquidity, ema, ema), "volatility lowered the fee");
     }
 
     function testFuzz_fees_LpFeeNeverExceedsCap(uint128 liquidity, uint128 spot, uint128 ema) public view {
-        spot = uint128(bound(spot, MIN_PRICE, MAX_PRICE));
-        ema = uint128(bound(ema, MIN_PRICE, MAX_PRICE));
+        spot = boundUint128(spot, MIN_PRICE, MAX_PRICE);
+        ema = boundUint128(ema, MIN_PRICE, MAX_PRICE);
         uint256 baseFee = _lpFee(liquidity, ema, ema);
         uint256 maxFee = baseFee * MAX_FEE_MULTIPLIER / E6;
         uint24 lpFee = _lpFee(liquidity, spot, ema);

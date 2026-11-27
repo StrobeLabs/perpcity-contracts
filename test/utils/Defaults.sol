@@ -16,12 +16,13 @@ import {
 import { Fees } from "src/modules/Fees.sol";
 import { MarginRatios } from "src/modules/MarginRatios.sol";
 
+import { BoundUtils } from "./BoundUtils.sol";
 import { SwapFeeUtils } from "./SwapFeeUtils.sol";
 import { Users } from "./Types.sol";
 
 /// @notice Default values, users and position parameters shared by the tests. Tests that need no market inherit it
 /// directly; `Base` deploys the protocol on top of it.
-abstract contract Defaults is Test, SwapFeeUtils {
+abstract contract Defaults is Test, BoundUtils, SwapFeeUtils {
     using FixedPointMathLib for uint256;
 
     /*//////////////////////////////////////////////////////////////////////////

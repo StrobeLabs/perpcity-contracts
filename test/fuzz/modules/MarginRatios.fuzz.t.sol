@@ -110,16 +110,16 @@ contract MarginRatiosFuzzTest is Defaults, Assertions {
 
     /// @dev Bounds three fuzzed values into a strictly ordered init > liq > backstop tuple.
     function _ordered(uint24 init, uint24 liq, uint24 backstop) internal pure returns (MarginRatios.Ratios memory) {
-        backstop = uint24(bound(backstop, 0, type(uint24).max - 2));
-        liq = uint24(bound(liq, uint256(backstop) + 1, type(uint24).max - 1));
-        init = uint24(bound(init, uint256(liq) + 1, type(uint24).max));
+        backstop = boundUint24(backstop, 0, type(uint24).max - 2);
+        liq = boundUint24(liq, uint256(backstop) + 1, type(uint24).max - 1);
+        init = boundUint24(init, uint256(liq) + 1, type(uint24).max);
         return MarginRatios.Ratios(init, liq, backstop);
     }
 
     /// @dev Keeps a tuple with init <= liq as it is, and otherwise bounds backstop to at least liq, so the result
     /// always breaks init > liq > backstop.
     function _unordered(uint24 init, uint24 liq, uint24 backstop) internal pure returns (MarginRatios.Ratios memory) {
-        if (init > liq) backstop = uint24(bound(backstop, liq, type(uint24).max));
+        if (init > liq) backstop = boundUint24(backstop, liq, type(uint24).max);
         return MarginRatios.Ratios(init, liq, backstop);
     }
 }
