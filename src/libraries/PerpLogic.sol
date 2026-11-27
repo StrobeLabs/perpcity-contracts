@@ -156,6 +156,8 @@ library PerpLogic {
         _applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr, p.perpDelta != 0);
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        // On a flip, both legs apply any bad-debt haircut to creator and protocol fees before the old position's
+        // pending utilization reserve repays remaining debt.
         uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
         int256 preSettledMargin = pos.margin.toInt256() - accruedFees;
         int256 netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;

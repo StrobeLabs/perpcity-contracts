@@ -544,8 +544,9 @@ amount returned down. Repeated partial removals, additions, or liquidations can 
 balance even when the maker did not deliberately take that exposure. The residue is bounded per liquidity change, but
 not by one fixed atom across the lifetime of a position.
 
-Funding reads the raw perp balance, so this residue pays and receives funding with the rest of the position. Its
-counterpart is pool dust, and the funding correction socializes that unmatched exposure across makers.
+Funding reads the raw perp balance, so this residue pays and receives funding with the rest of the position. The
+correction is shared by raw liquidity, so a cheap range below the pool price can receive most of a credit while holding
+no perps. The same rounding gap is worth more at higher prices.
 
 The same dust affects every full exit, not only the last maker's. An `adjustMaker` call that removes all liquidity
 usually converts the position into a taker holding a few wei of perps and the remaining margin. Conversion requires at
