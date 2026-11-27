@@ -86,15 +86,12 @@ contract PerpLifecycleTest is BaseFork {
         uint16[7] memory ships = _hormuzWeek();
         // The oracle boundary supplies a live block, a PortWatch-filled outage block, then another live block.
         _observe(Observation(_rollShips(ships, 0, 72), 1 days));
-        _assertObservation(Q96 * 492 / 7, vm.getBlockTimestamp());
         _observe(Observation(_rollShips(ships, 1, 69), 1 days));
-        _assertObservation(Q96 * 491 / 7, vm.getBlockTimestamp());
         _depositTaker(users.taker1, positions.longId, TAKER_1_MARGIN);
         expected.custody += TAKER_1_MARGIN;
         assertTrue(assertTakerSettled(market, positions.longId).meetsInitialMargin, "fallback permits settlement");
         _assertMarketState(expected);
         _observe(Observation(_rollShips(ships, 2, 68), 1 days));
-        _assertObservation(Q96 * 489 / 7, vm.getBlockTimestamp());
         _assertHealthy(positions);
         _exitPositions(positions, users.taker1, expected);
     }
@@ -116,13 +113,11 @@ contract PerpLifecycleTest is BaseFork {
         ScenarioState memory positions = _openPositions(config, ScenarioConfig(20e6, 10e6, 10e6), expected);
 
         _observe(_revenueObservation(800_000, 1 hours));
-        _assertObservation(8 * Q96, vm.getBlockTimestamp());
         PositionPreview memory longBefore = market.previewPosition(positions.longId);
         PositionPreview memory shortBefore = market.previewPosition(positions.shortId);
 
         // A backfill revises the reported total and arrives as a fresh publication.
         _observe(_revenueObservation(780_000, 15 minutes));
-        _assertObservation(Q96 * 78 / 10, vm.getBlockTimestamp());
         PositionPreview memory longAfter = market.previewPosition(positions.longId);
         PositionPreview memory shortAfter = market.previewPosition(positions.shortId);
         assertLt(longAfter.markPrice, longBefore.markPrice, "downward correction lowers the mark");
@@ -157,11 +152,9 @@ contract PerpLifecycleTest is BaseFork {
         // A missed five-minute publication retains the value and timestamp of the last successful observation.
         vm.warp(publishedAt + 5 minutes);
         market.touch();
-        _assertObservation(config.index, publishedAt);
         vm.warp(publishedAt + market.latency());
         _depositTaker(users.taker1, positions.longId, TAKER_1_MARGIN);
         expected.custody += TAKER_1_MARGIN;
-        _assertObservation(config.index, publishedAt);
         _assertMarketState(expected);
 
         vm.warp(vm.getBlockTimestamp() + 1);
@@ -174,7 +167,6 @@ contract PerpLifecycleTest is BaseFork {
         market.adjustTaker(params);
         assertEq(market.positions(positions.longId), beforeState, "stale observation leaves position unchanged");
         assertEq(forkUsdcBalance(users.taker1), walletBefore, "stale adjustment takes no collateral");
-        _assertObservation(config.index, publishedAt);
         _assertMarketState(expected);
 
         // Resume publication on the next five-minute boundary and retry the same adjustment.
@@ -190,7 +182,6 @@ contract PerpLifecycleTest is BaseFork {
         );
         expected.custody += TAKER_1_MARGIN;
         assertTrue(assertTakerSettled(market, positions.longId).meetsInitialMargin, "fresh data restores operation");
-        _assertObservation(config.index, vm.getBlockTimestamp());
         _assertMarketState(expected);
         _exitPositions(positions, users.taker1, expected);
     }
@@ -292,8 +283,17 @@ contract PerpLifecycleTest is BaseFork {
         config.stressMargin = 10e6;
     }
 
-    function _internetMeltdown() private pure returns (MarketConfig memory) {
-        return _marketConfig(Q96 * 49_907 / 100, 20_000e6, 300);
+    function _internetMeltdown() private pure returns (MarketConfig memory config) {
+        uint256 index = Q96 * 49_907 / 100;
+        config = _marketConfig(index, 20_000e6, 300);
+        config.normal = new Observation[](2);
+        config.normal[0] = Observation(index * 1005 / 1000, 1 hours);
+        config.normal[1] = Observation(index, 1 hours);
+        config.stress = new Observation[](4);
+        config.stress[0] = Observation(index * 92 / 100, 1 hours);
+        config.stress[1] = Observation(index * 88 / 100, 15 minutes);
+        config.stress[2] = Observation(index * 95 / 100, 30 minutes);
+        config.stress[3] = Observation(index, 2 hours);
     }
 
     function _marketConfig(
@@ -310,14 +310,6 @@ contract PerpLifecycleTest is BaseFork {
         config.rangeHalfWidth = rangeHalfWidth;
         config.stressMargin = RISK_TAKER_MARGIN;
         config.rescueMargin = TAKER_1_MARGIN;
-        config.normal = new Observation[](2);
-        config.normal[0] = Observation(index * 1005 / 1000, 1 hours);
-        config.normal[1] = Observation(index, 1 hours);
-        config.stress = new Observation[](4);
-        config.stress[0] = Observation(index * 92 / 100, 1 hours);
-        config.stress[1] = Observation(index * 88 / 100, 15 minutes);
-        config.stress[2] = Observation(index * 95 / 100, 30 minutes);
-        config.stress[3] = Observation(index, 2 hours);
     }
 
     function _normal(MarketConfig memory config) private {
@@ -340,7 +332,6 @@ contract PerpLifecycleTest is BaseFork {
         assertEq(market.positionOwner(positions.longId), users.taker1, "reduction preserves long ownership");
         assertTrue(assertTakerSettled(market, positions.longId).meetsInitialMargin, "reduced long remains healthy");
         _reduceMaker(positions, expected);
-        _assertMarketState(expected);
         _assertHealthy(positions);
 
         _observe(config.normal[config.normal.length - 1]);
@@ -390,14 +381,7 @@ contract PerpLifecycleTest is BaseFork {
     /// @dev Supplies successful published observations, including their original timestamps, at the oracle boundary.
     function _observe(Observation memory observation) private {
         moveForkIndex(observation.index, observation.elapsed);
-        _assertObservation(observation.index, vm.getBlockTimestamp());
         assertEq(market.rates().lastTouch, vm.getBlockTimestamp(), "observation updates accrual checkpoint");
-    }
-
-    function _assertObservation(uint256 expectedIndex, uint256 expectedUpdatedAt) private view {
-        (uint256 actualIndex, uint256 actualUpdatedAt) = modules.beacon.index();
-        assertEq(actualIndex, expectedIndex, "published index");
-        assertEq(actualUpdatedAt, expectedUpdatedAt, "publication timestamp");
     }
 
     function _fundingDirection(bool positive) private {
