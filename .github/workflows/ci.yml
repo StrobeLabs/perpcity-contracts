@@ -38,8 +38,6 @@ jobs:
         run: python3 .github/scripts/runner_cpu.py --expected 4
 
       - uses: ./.github/actions/setup
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -66,8 +64,6 @@ jobs:
         run: python3 .github/scripts/runner_cpu.py --expected 8
 
       - uses: ./.github/actions/setup
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -88,8 +84,6 @@ jobs:
         run: python3 .github/scripts/runner_cpu.py --expected 8
 
       - uses: ./.github/actions/setup
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - name: Cache forge build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -113,8 +107,6 @@ jobs:
         run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }}
 
       - uses: ./.github/actions/setup
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - name: Cache forge build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -163,8 +155,6 @@ jobs:
         run: python3 .github/scripts/runner_cpu.py --expected ${{ inputs.deep && '16' || '8' }}
 
       - uses: ./.github/actions/setup
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - name: Cache forge build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -196,8 +186,6 @@ jobs:
         run: python3 .github/scripts/runner_cpu.py --expected 16
 
       - uses: ./.github/actions/setup
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
 
