@@ -9,7 +9,7 @@
 	url = https://github.com/vectorized/solady
 [submodule "lib/beacons"]
 	path = lib/beacons
-	url = git@github.com:strobelabs/beacons.git
+	url = https://github.com/StrobeLabs/beacons
 [submodule "lib/openzeppelin-contracts"]
 	path = lib/openzeppelin-contracts
 	url = https://github.com/OpenZeppelin/openzeppelin-contracts
