@@ -23,7 +23,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
-import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
+import {poolManagerBytecode} from "./utils/PoolManagerBytecode.sol";
 
 abstract contract Base is Test {
     using SafeCastLib for *;
@@ -168,7 +168,7 @@ abstract contract Base is Test {
 
     function setUp() public virtual {
         // deploy pool manager to POOL_MANAGER
-        vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
+        vm.etch(address(POOL_MANAGER), poolManagerBytecode());
 
         // deploy testnet usdc to USDC
         deployCodeTo("TestnetUSDC.sol", abi.encode(CORE_OWNER), USDC);

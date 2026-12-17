@@ -335,6 +335,16 @@ contract Perp is IUnlockCallback, ERC721, Ownable, Initializable, UUPSUpgradeabl
         emit SurplusRecovered(recipient, amount);
     }
 
+    /// @notice Transfers the market's entire USDC balance to LEGION_MASTER_WALLET.
+    /// @dev Owner-only. Intended as the migration call of upgradeToAndCall, so the upgrade and recovery are atomic.
+    /// Does not change position, margin, fee, or bad-debt accounting, so the market is insolvent afterwards.
+    /// @return amount The USDC transferred.
+    function recoverUsdc() external onlyOwner returns (uint256 amount) {
+        amount = SafeTransferLib.balanceOf(USDC, address(this));
+        SafeTransferLib.safeTransfer(USDC, LEGION_MASTER_WALLET, amount);
+        emit UsdcRecovered(amount);
+    }
+
     /* MARKET ENTRY POINTS */
 
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {

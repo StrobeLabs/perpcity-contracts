@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
-import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
+import {poolManagerBytecode} from "./utils/PoolManagerBytecode.sol";
 import {USDC, Q96, POOL_MANAGER} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
@@ -92,7 +92,7 @@ abstract contract Base is Test {
 
     function setUp() public virtual {
         // deploy pool manager & usdc
-        vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
+        vm.etch(address(POOL_MANAGER), poolManagerBytecode());
         deployCodeTo("TestnetUSDC.sol", abi.encode(owner), USDC);
 
         // deploy beacon registry & perp factory
