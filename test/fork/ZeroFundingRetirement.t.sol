@@ -24,10 +24,11 @@ contract ZeroFundingRetirementTest is BaseFork {
 
     function test_retirement_StopsFundingKeepsBorrowFeesAndLetsHoldersExit() public {
         seedForkLiquidity();
-        int256 size = TAKER_1_PERP_DELTA;
-        uint256 id = openForkTaker(users.taker1, TAKER_1_MARGIN, size);
-        // Move the index away from the mark so funding is live before the retirement.
-        moveForkIndex(INITIAL_INDEX * 105 / 100, 1 hours);
+        openForkMaker(centeredMakerParams(users.maker1, 200e6, 100e6, 2100));
+        uint256 id = openForkTaker(users.taker1, TAKER_1_MARGIN, TAKER_1_PERP_DELTA / 2);
+        // A lower index leaves the long's mark above it: funding is live, and the exit trades toward it.
+        moveForkIndex(INITIAL_INDEX * 97 / 100, 10 minutes);
+        moveForkIndex(INITIAL_INDEX * 97 / 100, 10 minutes);
         assertTrue(market.rates().fundingPerDay != 0, "funding is live before the retirement");
 
         _retire();
@@ -38,10 +39,10 @@ contract ZeroFundingRetirementTest is BaseFork {
         assertGt(uint256(rates.longUtilFeePerDay) + rates.shortUtilFeePerDay, 0, "borrow fees keep accruing");
 
         // The index keeps publishing through the exit window; accrual never reverts.
-        moveForkIndex(INITIAL_INDEX * 110 / 100, 1 days);
+        moveForkIndex(INITIAL_INDEX * 95 / 100, 1 days);
         assertEq(market.rates().fundingPerDay, 0, "funding stays zero as the index moves");
 
-        adjustForkTaker(users.taker1, id, 0, -size, true);
+        adjustForkTaker(users.taker1, id, 0, -market.positions(id).delta.amount0(), true);
         assertEq(market.openInterest(), forkOpenInterest(0, true), "the holder exits");
     }
 
