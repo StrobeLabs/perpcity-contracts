@@ -22,7 +22,6 @@ import { WithdrawalController } from "./../src/WithdrawalController.sol";
 import { BaseScript } from "./BaseScript.sol";
 
 contract Deploy is BaseScript {
-    address public immutable OWNER = vm.envAddress("OWNER");
     uint256 internal constant GOVERNOR_TIMELOCK_DELAY = 2 days;
 
     // Funding parameters, WAD-scaled.

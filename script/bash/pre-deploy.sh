@@ -39,6 +39,11 @@ printf '%s\n' \
 case "$operation" in
     deploy) script="Deploy.s.sol:Deploy" ;;
     deploy-market) script="DeployPerpProxy.s.sol:DeployPerpProxy" ;;
+    deploy-fees) script="modules/DeployFees.s.sol:DeployFees" ;;
+    deploy-funding) script="modules/DeployFunding.s.sol:DeployFunding" ;;
+    deploy-margin-ratios) script="modules/DeployMarginRatios.s.sol:DeployMarginRatios" ;;
+    deploy-price-impact) script="modules/DeployPriceImpact.s.sol:DeployPriceImpact" ;;
+    deploy-pricing) script="modules/DeployPricing.s.sol:DeployPricing" ;;
     deploy-and-set|set-implementation) script="SetPerpImplementation.s.sol:SetPerpImplementation" ;;
     deploy-and-upgrade|upgrade-market) script="UpgradePerpProxy.s.sol:UpgradePerpProxy" ;;
     *) echo "Unknown operation: $operation" >&2; exit 1 ;;
@@ -48,6 +53,10 @@ cmd=(forge script "script/$script" --rpc-url "$chain" -vv
     --remappings "deploy-config/=cache/deploy-config/")
 
 case "$operation" in
+    deploy-fees|deploy-funding|deploy-margin-ratios|deploy-price-impact|deploy-pricing)
+        # The constructor arguments stay in "$@", ahead of any Forge flags.
+        cmd+=(--sig run)
+        ;;
     deploy-and-set)
         cmd+=(--sig 'deployAndSet(address)' "${1:?missing factory}")
         shift
@@ -66,5 +75,5 @@ case "$operation" in
         ;;
 esac
 
-cmd+=(--account devKey "$@")
+cmd+=(--mnemonics "${MNEMONIC:?set MNEMONIC in .env}" "$@")
 exec "${cmd[@]}"

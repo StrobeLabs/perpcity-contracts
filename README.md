@@ -73,8 +73,8 @@ forge test --match-path 'test/fork/*.t.sol'                                     
 just invariant                                                                    # Echidna
 ```
 
-To deploy, copy `.env.example` to `.env` and set `OWNER` and the RPC URLs. Deploying, creating markets, and upgrading
-are `just` recipes; run `just --list` and see the comments in the [`justfile`](./justfile).
+To deploy, copy `.env.example` to `.env` and set `MNEMONIC`, `OWNER`, and the RPC URLs. Deploying, creating markets, and
+upgrading are `just` recipes; run `just --list` and see the comments in the [`justfile`](./justfile).
 
 ## Security
 

@@ -8,10 +8,9 @@ default:
     forge install
 
 # Deployment recipes take arbitrum or arbitrum-sepolia as <chain> and simulate unless --broadcast is passed;
-# add --verify to verify new contracts. They sign with the devKey keystore (import it once with
-# `cast wallet import devKey --interactive`) and share script/bash/pre-deploy.sh, which loads .env,
-# imports the chain's addresses from src/config/ExternalAddresses.sol through cache/deploy-config/, and
-# forwards arguments to Forge.
+# add --verify to verify new contracts. They sign with the first account of MNEMONIC, without a prompt, and
+# share script/bash/pre-deploy.sh, which loads .env, imports the chain's addresses from
+# src/config/ExternalAddresses.sol through cache/deploy-config/, and forwards arguments to Forge.
 #
 # Repointing the factory requires the ProtocolFeeManager owner and affects only markets created afterwards;
 # upgrades require each market's owner. Each market upgrade and its migration are atomic, but deploying an
@@ -38,6 +37,36 @@ deploy-and-broadcast chain *args:
 [positional-arguments]
 deploy-market chain *args:
     bash script/bash/pre-deploy.sh deploy-market "$@"
+
+# The module recipes take the constructor arguments after the owner, which comes from OWNER; src/modules/ documents
+# their units. Values scaled by 1e18 can be written as 0.8ether. Quote tuples. The modules accept unsafe combinations:
+# check the values against TRUST_ASSUMPTIONS.md section 2 before broadcasting.
+# lp_fee_config is '(startFee,targetFee,liquidityDecay,volatilityScaler,maxFeeMultiplier)'.
+# Deploy a Fees module
+[positional-arguments]
+deploy-fees chain creator_fee insurance_fee lp_fee_config target_utilization slope_before_target slope_after_target liq_fee *args:
+    bash script/bash/pre-deploy.sh deploy-fees "$@"
+
+# Deploy a Funding module; 0 0 stops funding, for retiring markets
+[positional-arguments]
+deploy-funding chain max_funding_per_day funding_rate_multiplier *args:
+    bash script/bash/pre-deploy.sh deploy-funding "$@"
+
+# The ratios are '(init,liq,backstop)' and update_delay is in seconds.
+# Deploy a MarginRatios module
+[positional-arguments]
+deploy-margin-ratios chain update_delay maker_ratios taker_ratios *args:
+    bash script/bash/pre-deploy.sh deploy-margin-ratios "$@"
+
+# Deploy a PriceImpact module
+[positional-arguments]
+deploy-price-impact chain price_impact_bound *args:
+    bash script/bash/pre-deploy.sh deploy-price-impact "$@"
+
+# Deploy a Pricing module
+[positional-arguments]
+deploy-pricing chain max_premium_ratio *args:
+    bash script/bash/pre-deploy.sh deploy-pricing "$@"
 
 # Deploy a locked implementation and repoint the factory in one invocation
 [positional-arguments]
