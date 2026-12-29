@@ -103,5 +103,5 @@
   arbitrum-sepolia = "${ARBITRUM_SEPOLIA_RPC_URL}"
 
 [etherscan]
-  arbitrum = { key = "${ETHERSCAN_API_KEY}", url = "https://api.arbiscan.io/api" }
-  arbitrum-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.arbiscan.io/api" }
+  arbitrum = { key = "${ETHERSCAN_API_KEY}" }
+  arbitrum-sepolia = { key = "${ETHERSCAN_API_KEY}" }
