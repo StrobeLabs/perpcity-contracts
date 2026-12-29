@@ -60,6 +60,8 @@ contract PerpProxyScriptsTest is Test {
     function setUp() public {
         owner = makeAddr("owner");
         perpOwner = makeAddr("perpOwner");
+        // Every script reads OWNER when constructed.
+        vm.setEnv("OWNER", vm.toString(owner));
         vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
 
         protocolFeeManager = new ProtocolFeeManager(owner);
@@ -115,7 +117,6 @@ contract PerpProxyScriptsTest is Test {
     // Happy paths
 
     function test_deploy_BindsFactoryHookAndImplementation() public {
-        vm.setEnv("OWNER", vm.toString(owner));
         (PerpFactory factory, PerpGuardHook hook, Perp implementation) = (new Deploy()).run();
 
         assertEq(factory.perpImplementation(), address(implementation));
